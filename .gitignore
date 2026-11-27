@@ -1,0 +1,31 @@
+# Gradle & Build outputs
+.gradle/
+build/
+**/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE & Local config
+.idea/
+*.iml
+.vscode/
+local.properties
+*.hprof
+captures/
+
+# Keystores & Secrets
+*.jks
+*.keystore
+*.p12
+.env
+.env.*
+google-services.json
+**/secrets.properties
+
+# Reference repos & temporary artifacts
+_refs/
+graphify-out/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,575 @@
+package com.auramusic.app
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.auramusic.core.audio.PlaybackController
+import com.auramusic.core.audio.SoundConfigRepository
+import com.auramusic.core.database.dao.PlaylistDao
+import com.auramusic.core.database.dao.TrackDao
+import com.auramusic.core.database.entity.TrackEntity
+import com.auramusic.core.model.AiHubConfig
+import com.auramusic.core.model.AiRecommendationSet
+import com.auramusic.core.model.AudioQuality
+import com.auramusic.core.model.ConnectedAccountsState
+import com.auramusic.core.model.DownloadProgress
+import com.auramusic.core.model.IntegrationsConfig
+import com.auramusic.core.model.ListeningStats
+import com.auramusic.core.model.LyricsResult
+import com.auramusic.core.model.MusicAddon
+import com.auramusic.core.model.OutputMode
+import com.auramusic.core.model.PlaybackAudioInfo
+import com.auramusic.core.model.Playlist
+import com.auramusic.core.model.SleepTimerOption
+import com.auramusic.core.model.SoundConfig
+import com.auramusic.core.model.Track
+import com.auramusic.core.model.UiCustomizationConfig
+import com.auramusic.core.network.AccountPreferences
+import com.auramusic.core.network.AddonManager
+import com.auramusic.core.network.AiHubRepository
+import com.auramusic.core.network.CloudMusicRepository
+import com.auramusic.core.network.IntegrationsRepository
+import com.auramusic.core.network.LocalMusicScanner
+import com.auramusic.core.network.LyricsRepository
+import com.auramusic.core.network.OfflineDownloadManager
+import com.auramusic.core.network.ScrobbleAndOdesliManager
+import com.auramusic.core.network.SpotifySyncManager
+import com.auramusic.core.network.StreamResolver
+import com.auramusic.core.network.YouTubeMusicClient
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class AuraViewModel @Inject constructor(
+    private val playbackController: PlaybackController,
+    private val soundConfigRepository: SoundConfigRepository,
+    private val uiCustomizationRepository: UiCustomizationRepository,
+    private val integrationsRepository: IntegrationsRepository,
+    private val youTubeMusicClient: YouTubeMusicClient,
+    private val cloudMusicRepository: CloudMusicRepository,
+    private val scrobbleAndOdesliManager: ScrobbleAndOdesliManager,
+    private val lyricsRepository: LyricsRepository,
+    private val spotifySyncManager: SpotifySyncManager,
+    private val localMusicScanner: LocalMusicScanner,
+    private val offlineDownloadManager: OfflineDownloadManager,
+    private val accountPreferences: AccountPreferences,
+    private val addonManager: AddonManager,
+    private val aiHubRepository: AiHubRepository,
+    private val streamResolver: StreamResolver,
+    private val trackDao: TrackDao,
+    playlistDao: PlaylistDao
+) : ViewModel() {
+
+    val currentTrack: StateFlow<Track?> = playbackController.currentTrack
+    val queue: StateFlow<List<Track>> = playbackController.queue
+    val isPlaying: StateFlow<Boolean> = playbackController.isPlaying
+    val positionMs: StateFlow<Long> = playbackController.positionMs
+    val durationMs: StateFlow<Long> = playbackController.durationMs
+    val audioInfo: StateFlow<PlaybackAudioInfo> = playbackController.audioInfo
+    val shuffleEnabled: StateFlow<Boolean> = playbackController.shuffleEnabled
+    val repeatMode: StateFlow<Int> = playbackController.repeatMode
+    val playbackSpeed: StateFlow<Float> = playbackController.playbackSpeed
+    val sleepTimerOption: StateFlow<SleepTimerOption> = playbackController.sleepTimerOption
+    val sleepTimerRemainingMs: StateFlow<Long?> = playbackController.sleepTimerRemainingMs
+
+    val soundConfig: StateFlow<SoundConfig> = soundConfigRepository.soundConfig
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SoundConfig())
+
+    val uiCustomization: StateFlow<UiCustomizationConfig> = uiCustomizationRepository.config
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
+
+    val integrationsConfig: StateFlow<IntegrationsConfig> = integrationsRepository.config
+    val accountsState: StateFlow<ConnectedAccountsState> = accountPreferences.accountsState
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ConnectedAccountsState())
+
+    val addons: StateFlow<List<MusicAddon>> = addonManager.addons
+    val aiHubConfig: StateFlow<AiHubConfig> = aiHubRepository.config
+    val downloadProgress: StateFlow<Map<String, DownloadProgress>> = offlineDownloadManager.downloads
+
+    val localTracks: StateFlow<List<Track>> = trackDao.observeLocalTracks()
+        .map { list -> list.map { it.toModel() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val likedTracks: StateFlow<List<Track>> = trackDao.observeLikedTracks()
+        .map { list -> list.map { it.toModel() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloadedTracks: StateFlow<List<Track>> = trackDao.observeDownloadedTracks()
+        .map { list -> list.map { it.toModel() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentlyPlayed: StateFlow<List<Track>> = trackDao.observeRecentlyPlayed(25)
+        .map { list -> list.map { it.toModel() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val listeningStats: StateFlow<ListeningStats> = combine(
+        trackDao.observePlayedCount(),
+        trackDao.observePlayedMinutes(),
+        recentlyPlayed
+    ) { count, minutes, recent ->
+        val topArtist = recent.groupingBy { it.artist }.eachCount().maxByOrNull { it.value }?.key ?: "—"
+        val topTrack = recent.firstOrNull()?.title ?: "—"
+        ListeningStats(
+            totalTracksPlayed = count,
+            totalMinutesListened = minutes,
+            topArtist = topArtist,
+            topTrackTitle = topTrack
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ListeningStats())
+
+    val savedPlaylists: StateFlow<List<Playlist>> = playlistDao.observePlaylists()
+        .map { list ->
+            list.map {
+                Playlist(
+                    id = it.id,
+                    title = it.title,
+                    description = it.description,
+                    artworkUrl = it.artworkUrl,
+                    trackCount = it.trackCount
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _homeFeed = MutableStateFlow<List<Playlist>>(emptyList())
+    val homeFeed: StateFlow<List<Playlist>> = _homeFeed.asStateFlow()
+
+    private val _exploreCharts = MutableStateFlow<List<Playlist>>(emptyList())
+    val exploreCharts: StateFlow<List<Playlist>> = _exploreCharts.asStateFlow()
+
+    private val _quickPicks = MutableStateFlow<List<Track>>(emptyList())
+    val quickPicks: StateFlow<List<Track>> = _quickPicks.asStateFlow()
+
+    private val _infiniteShelves = MutableStateFlow<List<Pair<String, List<Track>>>>(emptyList())
+    val infiniteShelves: StateFlow<List<Pair<String, List<Track>>>> = _infiniteShelves.asStateFlow()
+
+    private val _isLoadingMoreHome = MutableStateFlow(false)
+    val isLoadingMoreHome: StateFlow<Boolean> = _isLoadingMoreHome.asStateFlow()
+
+    private val _isLoadingHome = MutableStateFlow(false)
+    val isLoadingHome: StateFlow<Boolean> = _isLoadingHome.asStateFlow()
+
+    private var infiniteShelfCursor = 0
+    private val infiniteShelfQueries = listOf(
+        "Romantic Indie Hits" to "romantic indie hindi english songs",
+        "Sufi & Soulful Evenings" to "sufi soulful acoustic songs",
+        "Golden Classics" to "arijit singh rahman best hits",
+        "Late Night Chill" to "late night lofi chill beats",
+        "Punjabi Anthems" to "diljit dosanjh ap dhillon hits",
+        "Global Top 50" to "global top hits 2025 2026",
+        "Acoustic Unplugged" to "unplugged acoustic covers",
+        "High-Energy Workout" to "high energy workout electronic bass"
+    )
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchResults = MutableStateFlow<List<Track>>(emptyList())
+    val searchResults: StateFlow<List<Track>> = _searchResults.asStateFlow()
+
+    private val _isSearching = MutableStateFlow(false)
+    val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
+    private val _currentLyrics = MutableStateFlow<LyricsResult?>(null)
+    val currentLyrics: StateFlow<LyricsResult?> = _currentLyrics.asStateFlow()
+
+    private val _aiRecommendation = MutableStateFlow<AiRecommendationSet?>(null)
+    val aiRecommendation: StateFlow<AiRecommendationSet?> = _aiRecommendation.asStateFlow()
+
+    private val _isGeneratingAi = MutableStateFlow(false)
+    val isGeneratingAi: StateFlow<Boolean> = _isGeneratingAi.asStateFlow()
+
+    private val _shareUrlEvent = MutableStateFlow<Pair<String, String>?>(null)
+    val shareUrlEvent: StateFlow<Pair<String, String>?> = _shareUrlEvent.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _isUpgradingQuality = MutableStateFlow(false)
+    val isUpgradingQuality: StateFlow<Boolean> = _isUpgradingQuality.asStateFlow()
+
+    private var backgroundLosslessJob: Job? = null
+
+    init {
+        refreshHomeFeed()
+        refreshExploreCharts()
+        observeLyricsAndTrackEvents()
+        observeIntegrationsFlags()
+    }
+
+    private fun observeIntegrationsFlags() {
+        viewModelScope.launch {
+            integrationsConfig.collectLatest { cfg ->
+                playbackController.pauseOnMuteEnabled = cfg.pauseOnMute
+                playbackController.resumeOnBluetoothEnabled = cfg.resumeOnBluetooth
+            }
+        }
+    }
+
+    private fun observeLyricsAndTrackEvents() {
+        viewModelScope.launch {
+            currentTrack
+                .distinctUntilChangedBy { it?.id }
+                .collectLatest { track ->
+                    backgroundLosslessJob?.cancel()
+                    if (track == null) {
+                        _currentLyrics.value = null
+                        return@collectLatest
+                    }
+
+                    // 1. Lyrics
+                    _currentLyrics.value = null
+                    launch {
+                        _currentLyrics.value = runCatching { lyricsRepository.getLyrics(track) }.getOrNull()
+                    }
+
+                    // 2. Background lossless addon hot-swap
+                    val cfg = soundConfig.value
+                    val wantsLossless = cfg.wifiQuality == AudioQuality.LOSSLESS ||
+                        cfg.wifiQuality == AudioQuality.HI_RES_LOSSLESS ||
+                        cfg.mobileDataQuality == AudioQuality.LOSSLESS ||
+                        cfg.mobileDataQuality == AudioQuality.HI_RES_LOSSLESS
+                    if (track.localUri == null && addonManager.addons.value.any { it.enabled } && wantsLossless) {
+                        backgroundLosslessJob = launch {
+                            _isUpgradingQuality.value = true
+                            val lossless = runCatching { streamResolver.resolveLosslessOnly(track) }.getOrNull()
+                            if (lossless != null && currentTrack.value?.id == track.id && !audioInfo.value.isLossless) {
+                                playbackController.hotSwapToDirectStream(track, lossless)
+                                _statusMessage.value = "Upgraded to ${lossless.codec} Lossless"
+                            }
+                            _isUpgradingQuality.value = false
+                        }
+                    } else {
+                        _isUpgradingQuality.value = false
+                    }
+
+                    // 3. Scrobble (ListenBrainz / Last.fm)
+                    val intCfg = integrationsConfig.value
+                    if (intCfg.listenBrainzEnabled && intCfg.listenBrainzToken.isNotBlank()) {
+                        launch { scrobbleAndOdesliManager.scrobbleListenBrainz(track, intCfg.listenBrainzToken) }
+                    }
+                    if (intCfg.lastFmEnabled && intCfg.lastFmSessionKey.isNotBlank()) {
+                        launch { scrobbleAndOdesliManager.scrobbleLastFm(track, intCfg.lastFmSessionKey) }
+                    }
+
+                    // 4. Echo Brain auto-inject if on last track
+                    val q = queue.value
+                    if (intCfg.echoBrainEnabled && q.isNotEmpty() && q.lastOrNull()?.id == track.id) {
+                        launch {
+                            val injected = runCatching {
+                                aiHubRepository.generateEchoBrainQueue(track, recentlyPlayed.value)
+                            }.getOrDefault(emptyList())
+                            injected.forEach { playbackController.addToQueue(it) }
+                        }
+                    }
+                }
+        }
+    }
+
+    fun refreshHomeFeed(moodQuery: String? = null) {
+        viewModelScope.launch {
+            _isLoadingHome.value = true
+            val feed = runCatching { youTubeMusicClient.getHomeFeed() }.getOrDefault(emptyList())
+            _homeFeed.value = feed
+            val picksQuery = moodQuery ?: "top hits trending music"
+            val picks = runCatching { youTubeMusicClient.searchTracks(picksQuery) }
+                .getOrDefault(emptyList())
+                .ifEmpty { feed.flatMap { it.tracks } }
+                .take(12)
+            _quickPicks.value = picks
+            _isLoadingHome.value = false
+            if (_infiniteShelves.value.isEmpty()) {
+                loadMoreHomeShelves()
+            }
+        }
+    }
+
+    fun loadMoreHomeShelves() {
+        if (_isLoadingMoreHome.value) return
+        viewModelScope.launch {
+            _isLoadingMoreHome.value = true
+            val (shelfTitle, query) = infiniteShelfQueries[infiniteShelfCursor % infiniteShelfQueries.size]
+            infiniteShelfCursor++
+            val tracks = runCatching { youTubeMusicClient.searchTracks(query) }
+                .getOrDefault(emptyList())
+                .let { youTubeMusicClient.deduplicateTracks(it) }
+                .take(10)
+            if (tracks.isNotEmpty()) {
+                _infiniteShelves.value = _infiniteShelves.value + (shelfTitle to tracks)
+            }
+            _isLoadingMoreHome.value = false
+        }
+    }
+
+    fun refreshExploreCharts() {
+        viewModelScope.launch {
+            _exploreCharts.value = runCatching { youTubeMusicClient.getExploreCharts() }.getOrDefault(emptyList())
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun executeSearch(query: String = _searchQuery.value) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            _isSearching.value = true
+            val intCfg = integrationsConfig.value
+            val ytResults = runCatching { youTubeMusicClient.searchTracks(trimmed) }.getOrDefault(emptyList())
+            val navidrome = if (intCfg.navidromeUrl.isNotBlank()) {
+                runCatching { cloudMusicRepository.searchNavidrome(trimmed, intCfg) }.getOrDefault(emptyList())
+            } else emptyList()
+            val jellyfin = if (intCfg.jellyfinUrl.isNotBlank()) {
+                runCatching { cloudMusicRepository.searchJellyfin(trimmed, intCfg) }.getOrDefault(emptyList())
+            } else emptyList()
+            val localMatches = localTracks.value.filter {
+                it.title.contains(trimmed, ignoreCase = true) ||
+                    it.artist.contains(trimmed, ignoreCase = true)
+            }
+            val combined = (navidrome + jellyfin + ytResults + localMatches)
+            val filtered = if (intCfg.hideShorts) {
+                combined.filterNot { it.durationMs in 1L..59_999L }
+            } else combined
+            _searchResults.value = youTubeMusicClient.deduplicateTracks(filtered)
+            _isSearching.value = false
+        }
+    }
+
+    fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
+        if (tracks.isEmpty()) return
+        val selected = tracks.getOrNull(startIndex) ?: tracks.first()
+        viewModelScope.launch {
+            trackDao.upsert(TrackEntity.fromModel(selected, lastPlayedAt = System.currentTimeMillis()))
+        }
+        playbackController.playTracks(tracks, startIndex)
+    }
+
+    fun togglePlayPause() = playbackController.togglePlayPause()
+    fun skipNext() = playbackController.skipNext()
+    fun skipPrevious() = playbackController.skipPrevious()
+    fun seekTo(ms: Long) = playbackController.seekTo(ms)
+    fun toggleShuffle() = playbackController.toggleShuffle()
+    fun cycleRepeatMode() = playbackController.cycleRepeatMode()
+    fun setPlaybackSpeed(speed: Float) = playbackController.setPlaybackSpeed(speed)
+    fun setSleepTimer(option: SleepTimerOption) {
+        playbackController.setSleepTimer(option)
+        _statusMessage.value = if (option == SleepTimerOption.OFF) "Sleep timer off" else "Sleep timer: ${option.label}"
+    }
+
+    fun playNext(track: Track) {
+        playbackController.playNext(track)
+        _statusMessage.value = "Playing next: ${track.title}"
+    }
+
+    fun addToQueue(track: Track) {
+        playbackController.addToQueue(track)
+        _statusMessage.value = "Added to queue: ${track.title}"
+    }
+
+    fun upgradeTrackQuality(track: Track) {
+        viewModelScope.launch {
+            _isUpgradingQuality.value = true
+            val lossless = runCatching { streamResolver.resolveLosslessOnly(track) }.getOrNull()
+            if (lossless != null) {
+                if (currentTrack.value?.id == track.id) {
+                    playbackController.hotSwapToDirectStream(track, lossless)
+                } else {
+                    playTracks(listOf(track), 0)
+                    playbackController.hotSwapToDirectStream(track, lossless)
+                }
+                _statusMessage.value = "Upgraded to ${lossless.codec} (${lossless.sampleRateHz / 1000}kHz)"
+            } else {
+                _statusMessage.value = "No lossless source found — playing best Opus/AAC"
+            }
+            _isUpgradingQuality.value = false
+        }
+    }
+
+    fun shareViaSongLink(track: Track) {
+        viewModelScope.launch {
+            val url = scrobbleAndOdesliManager.resolveSongLink(track)
+            if (url != null) {
+                _shareUrlEvent.value = track.title to url
+            } else {
+                _statusMessage.value = "Could not generate Song.link URL"
+            }
+        }
+    }
+
+    fun clearShareEvent() {
+        _shareUrlEvent.value = null
+    }
+
+    fun translateCurrentLyrics(targetLanguage: String = "English") {
+        val current = _currentLyrics.value ?: return
+        viewModelScope.launch {
+            _statusMessage.value = "Translating lyrics to $targetLanguage..."
+            aiHubRepository.translateLyrics(current.lines, targetLanguage)
+                .onSuccess { translated ->
+                    _currentLyrics.value = current.copy(lines = translated, provider = "${current.provider} • AI Translated")
+                }
+                .onFailure {
+                    _statusMessage.value = it.message ?: "Lyrics translation failed"
+                }
+        }
+    }
+
+    fun toggleLike(track: Track) {
+        viewModelScope.launch {
+            val updated = !track.isLiked
+            val existing = trackDao.getById(track.id)
+            if (existing == null) {
+                trackDao.upsert(TrackEntity.fromModel(track.copy(isLiked = updated)))
+            } else {
+                trackDao.setLiked(track.id, updated)
+            }
+        }
+    }
+
+    fun downloadTrack(track: Track) {
+        offlineDownloadManager.enqueueDownload(track)
+        _statusMessage.value = "Queued offline download: ${track.title}"
+    }
+
+    fun scanLocalMusic() {
+        viewModelScope.launch {
+            val scanned = runCatching { localMusicScanner.scanLocalMusic() }.getOrDefault(emptyList())
+            if (scanned.isNotEmpty()) {
+                trackDao.upsertAll(scanned.map { TrackEntity.fromModel(it) })
+            }
+            _statusMessage.value = "Found ${scanned.size} local audio tracks"
+        }
+    }
+
+    fun addAddon(name: String, description: String, endpointUrl: String, supportsLossless: Boolean) {
+        viewModelScope.launch {
+            addonManager.addAddon(name, description, endpointUrl, supportsLossless)
+            _statusMessage.value = "Added addon: $name"
+        }
+    }
+
+    fun toggleAddon(id: String, enabled: Boolean) {
+        viewModelScope.launch { addonManager.toggleAddon(id, enabled) }
+    }
+
+    fun removeAddon(id: String) {
+        viewModelScope.launch { addonManager.removeAddon(id) }
+    }
+
+    fun updateAiConfig(transform: (AiHubConfig) -> AiHubConfig) {
+        viewModelScope.launch { aiHubRepository.updateConfig(transform) }
+    }
+
+    fun updateIntegrations(transform: (IntegrationsConfig) -> IntegrationsConfig) {
+        viewModelScope.launch { integrationsRepository.update(transform) }
+    }
+
+    fun generateAiRecommendations(prompt: String) {
+        viewModelScope.launch {
+            _isGeneratingAi.value = true
+            val result = aiHubRepository.generateRecommendations(prompt, recentlyPlayed.value)
+            result.onSuccess { set ->
+                _aiRecommendation.value = set
+                if (aiHubConfig.value.smartAutomixEnabled) {
+                    soundConfigRepository.setCrossfadeSeconds(set.suggestedCrossfadeSeconds)
+                }
+                _statusMessage.value = "AI Hub generated ${set.tracks.size} tracks"
+            }.onFailure { err ->
+                _statusMessage.value = err.message ?: "AI Hub generation failed"
+            }
+            _isGeneratingAi.value = false
+        }
+    }
+
+    fun playAiMixWithAutomix(set: AiRecommendationSet) {
+        if (set.tracks.isEmpty()) return
+        viewModelScope.launch {
+            soundConfigRepository.setCrossfadeSeconds(set.suggestedCrossfadeSeconds)
+        }
+        playTracks(set.tracks, 0)
+    }
+
+    fun updateUiCustomization(transform: (UiCustomizationConfig) -> UiCustomizationConfig) {
+        viewModelScope.launch { uiCustomizationRepository.update(transform) }
+    }
+
+    suspend fun buildSpotifyAuthUri(clientId: String): Uri =
+        Uri.parse(spotifySyncManager.buildAuthorizationUrl(clientId))
+
+    fun handleSpotifyCallback(uri: Uri, clientId: String) {
+        val code = uri.getQueryParameter("code") ?: return
+        viewModelScope.launch {
+            val tokenResult = spotifySyncManager.exchangeCodeForToken(clientId, code)
+            if (tokenResult.isSuccess) {
+                _statusMessage.value = "Spotify connected! Syncing library..."
+                syncSpotifyLibrary()
+            } else {
+                _statusMessage.value = "Spotify login failed"
+            }
+        }
+    }
+
+    fun syncSpotifyLibrary() {
+        viewModelScope.launch {
+            val result = spotifySyncManager.syncSpotifyLibrary()
+            result.onSuccess { synced ->
+                _statusMessage.value = "Synced ${synced.savedTracks.size} Spotify tracks & ${synced.playlists.size} playlists"
+            }.onFailure {
+                _statusMessage.value = "Spotify sync failed: ${it.message}"
+            }
+        }
+    }
+
+    fun saveYoutubeMusicCookie(accountName: String, cookie: String) {
+        viewModelScope.launch {
+            accountPreferences.setYtmAccount(cookie, accountName.ifBlank { "Google Account" })
+            refreshHomeFeed()
+            _statusMessage.value = "Google / YouTube Music connected"
+        }
+    }
+
+    fun disconnectYoutubeMusic() {
+        viewModelScope.launch {
+            accountPreferences.clearYtmAccount()
+            _statusMessage.value = "YouTube Music disconnected"
+        }
+    }
+
+    fun disconnectSpotify() {
+        viewModelScope.launch {
+            accountPreferences.clearSpotifyAccount()
+            _statusMessage.value = "Spotify disconnected"
+        }
+    }
+
+    fun setOutputMode(mode: OutputMode) = viewModelScope.launch { soundConfigRepository.setOutputMode(mode) }
+    fun setWifiQuality(quality: AudioQuality) = viewModelScope.launch { soundConfigRepository.setWifiQuality(quality) }
+    fun setMobileDataQuality(quality: AudioQuality) = viewModelScope.launch { soundConfigRepository.setMobileDataQuality(quality) }
+    fun setCrossfadeSeconds(seconds: Float) = viewModelScope.launch { soundConfigRepository.setCrossfadeSeconds(seconds) }
+    fun setGaplessPlayback(enabled: Boolean) = viewModelScope.launch { soundConfigRepository.setGaplessPlayback(enabled) }
+    fun setSkipSilence(enabled: Boolean) = viewModelScope.launch { soundConfigRepository.setSkipSilence(enabled) }
+    fun setLoudnessNormalization(enabled: Boolean) = viewModelScope.launch { soundConfigRepository.setLoudnessNormalization(enabled) }
+    fun setEqEnabled(enabled: Boolean) = viewModelScope.launch { soundConfigRepository.setEqEnabled(enabled) }
+    fun applyEqPreset(name: String) = viewModelScope.launch { soundConfigRepository.applyEqPreset(name) }
+    fun setEqBand(index: Int, mb: Int) = viewModelScope.launch { soundConfigRepository.setEqBand(index, mb) }
+    fun setBassBoost(strength: Int) = viewModelScope.launch { soundConfigRepository.setBassBoostStrength(strength) }
+    fun setVirtualizer(strength: Int) = viewModelScope.launch { soundConfigRepository.setVirtualizerStrength(strength) }
+    fun setPreCacheCount(count: Int) = viewModelScope.launch { soundConfigRepository.setPreCacheUpcomingCount(count) }
+
+    fun clearStatusMessage() {
+        _statusMessage.value = null
+    }
+}

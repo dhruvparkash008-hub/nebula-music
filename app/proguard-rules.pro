@@ -1,0 +1,2 @@
+-keep class com.auramusic.** { *; }
+-dontwarn kotlinx.serialization.**
