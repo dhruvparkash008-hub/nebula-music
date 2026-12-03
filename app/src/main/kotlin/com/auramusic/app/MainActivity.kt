@@ -10,11 +10,25 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,8 +55,8 @@ import androidx.lifecycle.lifecycleScope
 import com.auramusic.app.ui.AiHubScreen
 import com.auramusic.app.ui.ExploreScreen
 import com.auramusic.app.ui.HomeScreen
+import com.auramusic.app.ui.LibraryScreen
 import com.auramusic.app.ui.NowPlayingSheet
-import com.auramusic.app.ui.ProfileScreen
 import com.auramusic.app.ui.SearchScreen
 import com.auramusic.app.ui.SettingsScreen
 import com.auramusic.app.ui.StatsForNerdsSheet
@@ -56,6 +70,7 @@ import com.auramusic.core.ui.glass.EchoGlassSettingsState
 import com.auramusic.core.ui.glass.FloatingGlassBottomBar
 import com.auramusic.core.ui.glass.LocalAppBackdrop
 import com.auramusic.core.ui.glass.LocalEchoGlassSettings
+import com.auramusic.core.ui.glass.NebulaCollapsedDockRow
 import com.auramusic.core.ui.motion.ShaderGradientPaisleyBackdrop
 import com.auramusic.core.ui.theme.AuraTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -78,6 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        requestMaxRefreshRate()
         handleIntent(intent)
 
         setContent {
@@ -93,6 +109,21 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
+            }
+        }
+    }
+
+    private fun requestMaxRefreshRate() {
+        runCatching {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val bestMode = activeDisplay.supportedModes.maxByOrNull { it.refreshRate } ?: return
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = bestMode.modeId
             }
         }
     }
@@ -154,6 +185,7 @@ private fun AuraRootScreen(
     val shareUrlEvent by viewModel.shareUrlEvent.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val isUpgradingQuality by viewModel.isUpgradingQuality.collectAsStateWithLifecycle()
+    val canvasUrl by viewModel.canvasUrl.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableStateOf(AuraNavTab.HOME) }
     var overlayScreen by remember { mutableStateOf(OverlayScreen.NONE) }
@@ -161,9 +193,13 @@ private fun AuraRootScreen(
     var showNowPlaying by remember { mutableStateOf(false) }
     var trackOptionsTarget by remember { mutableStateOf<Track?>(null) }
     var statsForNerdsTarget by remember { mutableStateOf<Track?>(null) }
+    val artistPhotos by viewModel.artistPhotos.collectAsStateWithLifecycle()
     val hazeState = remember { HazeState() }
     val appBackdrop = rememberLayerBackdrop()
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    var galaxyTouchOrigin by remember { mutableStateOf(Offset.Zero) }
+    val galaxyTouchPulse = remember { Animatable(0f) }
 
     // System Back navigation
     BackHandler(
@@ -192,6 +228,20 @@ private fun AuraRootScreen(
             results[Manifest.permission.READ_EXTERNAL_STORAGE] == true
         if (audioGranted) {
             viewModel.scanLocalMusic()
+        }
+    }
+
+    val avatarPhotoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.updateUiCustomization { it.copy(customAvatarUri = uri.toString()) }
         }
     }
 
@@ -266,6 +316,27 @@ private fun AuraRootScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(AuraTheme.colors.background)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val activePointer = event.changes.firstOrNull { it.pressed }
+                            if (activePointer != null) {
+                                galaxyTouchOrigin = activePointer.position
+                                coroutineScope.launch {
+                                    galaxyTouchPulse.snapTo(1f)
+                                }
+                            } else if (galaxyTouchPulse.value > 0f && !galaxyTouchPulse.isRunning) {
+                                coroutineScope.launch {
+                                    galaxyTouchPulse.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
         ) {
             Box(
                 modifier = Modifier
@@ -274,7 +345,9 @@ private fun AuraRootScreen(
                     .hazeSource(state = hazeState)
             ) {
                 ShaderGradientPaisleyBackdrop(
-                    useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.PROFILE
+                    useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY,
+                    touchOrigin = galaxyTouchOrigin,
+                    touchPulse = galaxyTouchPulse.value
                 )
                 when (overlayScreen) {
                 OverlayScreen.SETTINGS -> SettingsScreen(
@@ -333,6 +406,10 @@ private fun AuraRootScreen(
                         infiniteShelves = infiniteShelves,
                         isLoadingMore = isLoadingMoreHome,
                         recentlyPlayed = recentlyPlayed,
+                        downloadedTracks = downloadedTracks,
+                        artistPhotos = artistPhotos,
+                        accountsState = accountsState,
+                        uiConfig = uiConfig,
                         aiRecommendation = aiRecommendation,
                         isLoading = isLoadingHome,
                         currentTrackId = currentTrack?.id,
@@ -348,6 +425,12 @@ private fun AuraRootScreen(
                         },
                         onOpenAiHub = { overlayScreen = OverlayScreen.AI_HUB },
                         onOpenSettings = { overlayScreen = OverlayScreen.SETTINGS },
+                        onUpdateUiConfig = { newCfg -> viewModel.updateUiCustomization { newCfg } },
+                        onPickAvatarPhoto = {
+                            avatarPhotoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
                         onScrollDirectionChanged = { scrollingDown ->
                             if (uiConfig.collapsibleBottomBar) {
                                 isBottomBarCollapsed = scrollingDown
@@ -397,14 +480,11 @@ private fun AuraRootScreen(
                         bottomInsetPadding = bottomOverlayPadding
                     )
 
-                    AuraNavTab.PROFILE -> ProfileScreen(
-                        accountsState = accountsState,
-                        stats = listeningStats,
-                        playlists = playlists,
+                    AuraNavTab.LIBRARY -> LibraryScreen(
+                        localTracks = localTracks,
                         downloadedTracks = downloadedTracks,
                         likedTracks = likedTracks,
-                        localTracks = localTracks,
-                        recentlyPlayed = recentlyPlayed,
+                        playlists = playlists,
                         currentTrackId = currentTrack?.id,
                         onScanLocal = {
                             val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -424,46 +504,76 @@ private fun AuraRootScreen(
             }
         }
 
-        Column(
+        val showCollapsedDock = isBottomBarCollapsed &&
+            uiConfig.collapsibleBottomBar &&
+            overlayScreen == OverlayScreen.NONE
+
+        AnimatedContent(
+            targetState = showCollapsedDock,
+            transitionSpec = {
+                fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+            },
+            label = "nebulaDockMorph",
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            currentTrack?.let { track ->
-                val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                FloatingMiniPlayer(
-                    track = track,
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) { collapsed ->
+            if (collapsed) {
+                NebulaCollapsedDockRow(
+                    track = currentTrack,
                     isPlaying = isPlaying,
-                    progress = progress,
-                    hazeState = hazeState,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSkipNext = viewModel::skipNext,
-                    onExpand = { showNowPlaying = true },
-                    isCollapsed = isBottomBarCollapsed && uiConfig.collapsibleBottomBar,
-                    positionMs = positionMs,
-                    durationMs = durationMs,
-                    outputDeviceName = audioInfo.outputDeviceName,
-                    onSkipPrevious = viewModel::skipPrevious,
-                    onToggleLike = { viewModel.toggleLike(track) },
-                    onSeekTo = viewModel::seekTo,
-                    modifier = Modifier.padding(bottom = 10.dp)
-                )
-            }
-
-            if (overlayScreen == OverlayScreen.NONE) {
-                FloatingGlassBottomBar(
                     selectedTab = selectedTab,
-                    onSelectTab = {
-                        selectedTab = it
+                    hazeState = hazeState,
+                    onSelectTab = { tab ->
+                        selectedTab = tab
                         isBottomBarCollapsed = false
                     },
-                    hazeState = hazeState,
-                    isCollapsed = isBottomBarCollapsed && uiConfig.collapsibleBottomBar,
-                    onExpandClick = { isBottomBarCollapsed = false }
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onExpandPlayer = {
+                        if (currentTrack != null) showNowPlaying = true else isBottomBarCollapsed = false
+                    }
                 )
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    currentTrack?.let { track ->
+                        val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                        FloatingMiniPlayer(
+                            track = track,
+                            isPlaying = isPlaying,
+                            progress = progress,
+                            hazeState = hazeState,
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipNext = viewModel::skipNext,
+                            onExpand = { showNowPlaying = true },
+                            isCollapsed = false,
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            outputDeviceName = audioInfo.outputDeviceName,
+                            onSkipPrevious = viewModel::skipPrevious,
+                            onToggleLike = { viewModel.toggleLike(track) },
+                            onSeekTo = viewModel::seekTo,
+                            modifier = Modifier.padding(bottom = 10.dp)
+                        )
+                    }
+
+                    if (overlayScreen == OverlayScreen.NONE) {
+                        FloatingGlassBottomBar(
+                            selectedTab = selectedTab,
+                            onSelectTab = {
+                                selectedTab = it
+                                isBottomBarCollapsed = false
+                            },
+                            hazeState = hazeState,
+                            isCollapsed = false,
+                            onExpandClick = { isBottomBarCollapsed = false }
+                        )
+                    }
+                }
             }
         }
 
@@ -483,6 +593,7 @@ private fun AuraRootScreen(
                 NowPlayingSheet(
                     track = track,
                     queue = queue,
+                    canvasUrl = canvasUrl,
                     isPlaying = isPlaying,
                     positionMs = positionMs,
                     durationMs = durationMs,

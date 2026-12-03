@@ -58,5 +58,7 @@ data class UiCustomizationConfig(
     val lyricsWordSyncEnabled: Boolean = true,
     val showQualityBadges: Boolean = true,
     val collapsibleBottomBar: Boolean = true,
-    val hapticFeedbackEnabled: Boolean = true
+    val hapticFeedbackEnabled: Boolean = true,
+    val cosmicAvatarPreset: String = "SATURN",
+    val customAvatarUri: String? = null
 )

@@ -24,21 +24,21 @@ import com.auramusic.core.ui.R
 
 @Immutable
 data class AuraColors(
-    val obsidian: Color = Color(0xFF240404),
-    val obsidianElevated: Color = Color(0xFF330606),
-    val surfaceCard: Color = Color(0xFF3E0908),
-    val surfaceCardElevated: Color = Color(0xFF4E0E0C),
-    val crimsonAccent: Color = Color(0xFFE88B44),
-    val roseAccent: Color = Color(0xFFF5B971),
-    val textPrimary: Color = Color(0xFFFFF2DE),
-    val textSecondary: Color = Color(0xFFE2AE7E),
-    val textTertiary: Color = Color(0xFFAA764E),
-    val glassFill: Color = Color(0x9E200409),
-    val glassTint: Color = Color(0x28FFE4B5),
-    val glassBorderTop: Color = Color(0x5CE8B954),
+    val obsidian: Color = Color(0xFF060510),
+    val obsidianElevated: Color = Color(0xFF0E0C1D),
+    val surfaceCard: Color = Color(0xFF15122B),
+    val surfaceCardElevated: Color = Color(0xFF1E1A3B),
+    val crimsonAccent: Color = Color(0xFF7C6BFF),
+    val roseAccent: Color = Color(0xFFB366FF),
+    val textPrimary: Color = Color(0xFFF8FAFC),
+    val textSecondary: Color = Color(0xFFA5B4FC),
+    val textTertiary: Color = Color(0xFF64748B),
+    val glassFill: Color = Color(0x9E0D0B1C),
+    val glassTint: Color = Color(0x28A78BFA),
+    val glassBorderTop: Color = Color(0x5CA78BFA),
     val glassBorderBottom: Color = Color(0x18FFFFFF),
-    val losslessGold: Color = Color(0xFFE8B954),
-    val dividerSubtle: Color = Color(0x22E8B954),
+    val losslessGold: Color = Color(0xFFF5C26B),
+    val dividerSubtle: Color = Color(0x22A78BFA),
     val isLight: Boolean = false
 ) {
     val accent: Color get() = crimsonAccent

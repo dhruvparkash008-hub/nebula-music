@@ -27,6 +27,7 @@ import com.auramusic.core.model.UiCustomizationConfig
 import com.auramusic.core.network.AccountPreferences
 import com.auramusic.core.network.AddonManager
 import com.auramusic.core.network.AiHubRepository
+import com.auramusic.core.network.CanvasRepository
 import com.auramusic.core.network.CloudMusicRepository
 import com.auramusic.core.network.IntegrationsRepository
 import com.auramusic.core.network.LocalMusicScanner
@@ -60,6 +61,7 @@ class AuraViewModel @Inject constructor(
     private val cloudMusicRepository: CloudMusicRepository,
     private val scrobbleAndOdesliManager: ScrobbleAndOdesliManager,
     private val lyricsRepository: LyricsRepository,
+    private val canvasRepository: CanvasRepository,
     private val spotifySyncManager: SpotifySyncManager,
     private val localMusicScanner: LocalMusicScanner,
     private val offlineDownloadManager: OfflineDownloadManager,
@@ -151,6 +153,9 @@ class AuraViewModel @Inject constructor(
     private val _quickPicks = MutableStateFlow<List<Track>>(emptyList())
     val quickPicks: StateFlow<List<Track>> = _quickPicks.asStateFlow()
 
+    private val _artistPhotos = MutableStateFlow<Map<String, String>>(emptyMap())
+    val artistPhotos: StateFlow<Map<String, String>> = _artistPhotos.asStateFlow()
+
     private val _infiniteShelves = MutableStateFlow<List<Pair<String, List<Track>>>>(emptyList())
     val infiniteShelves: StateFlow<List<Pair<String, List<Track>>>> = _infiniteShelves.asStateFlow()
 
@@ -183,6 +188,9 @@ class AuraViewModel @Inject constructor(
 
     private val _currentLyrics = MutableStateFlow<LyricsResult?>(null)
     val currentLyrics: StateFlow<LyricsResult?> = _currentLyrics.asStateFlow()
+
+    private val _canvasUrl = MutableStateFlow<String?>(null)
+    val canvasUrl: StateFlow<String?> = _canvasUrl.asStateFlow()
 
     private val _aiRecommendation = MutableStateFlow<AiRecommendationSet?>(null)
     val aiRecommendation: StateFlow<AiRecommendationSet?> = _aiRecommendation.asStateFlow()
@@ -225,13 +233,18 @@ class AuraViewModel @Inject constructor(
                     backgroundLosslessJob?.cancel()
                     if (track == null) {
                         _currentLyrics.value = null
+                        _canvasUrl.value = null
                         return@collectLatest
                     }
 
-                    // 1. Lyrics
+                    // 1. Lyrics + Animated Album Canvas
                     _currentLyrics.value = null
+                    _canvasUrl.value = null
                     launch {
                         _currentLyrics.value = runCatching { lyricsRepository.getLyrics(track) }.getOrNull()
+                    }
+                    launch {
+                        _canvasUrl.value = runCatching { canvasRepository.canvasFor(track) }.getOrNull()
                     }
 
                     // 2. Background lossless addon hot-swap
@@ -289,8 +302,33 @@ class AuraViewModel @Inject constructor(
                 .take(12)
             _quickPicks.value = picks
             _isLoadingHome.value = false
+            resolveArtistPhotosFor(recentlyPlayed.value + picks)
             if (_infiniteShelves.value.isEmpty()) {
                 loadMoreHomeShelves()
+                loadMoreHomeShelves()
+            }
+        }
+    }
+
+    private fun resolveArtistPhotosFor(tracks: List<Track>) {
+        val currentMap = _artistPhotos.value
+        val distinctArtists = tracks
+            .mapNotNull { t -> t.artist.split(",", "&", "feat.", "ft.", "•").firstOrNull()?.trim() }
+            .filter { it.isNotBlank() && !currentMap.containsKey(it) }
+            .distinct()
+            .take(10)
+        if (distinctArtists.isEmpty()) return
+
+        viewModelScope.launch {
+            val fetched = mutableMapOf<String, String>()
+            for (artist in distinctArtists) {
+                val url = runCatching { youTubeMusicClient.getArtistPhotoUrl(artist) }.getOrNull()
+                if (!url.isNullOrBlank()) {
+                    fetched[artist] = url
+                }
+            }
+            if (fetched.isNotEmpty()) {
+                _artistPhotos.value = _artistPhotos.value + fetched
             }
         }
     }

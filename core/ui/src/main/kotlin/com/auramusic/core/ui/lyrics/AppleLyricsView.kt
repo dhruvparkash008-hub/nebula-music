@@ -326,14 +326,31 @@ private fun LyricLineItem(
             buildAnnotatedString {
                 line.words.forEachIndexed { idx, word ->
                     val wordDuration = (word.endTimeMs - word.startTimeMs).coerceAtLeast(1L)
-                    val wordProgress = ((currentPositionMs - word.startTimeMs).toFloat() / wordDuration)
+                    val rawProgress = ((currentPositionMs - word.startTimeMs).toFloat() / wordDuration)
                         .coerceIn(0f, 1f)
+                    // Apple/GSAP cubic ease-out curve for crisp, 120Hz word-by-word illumination
+                    val easedProgress = 1f - (1f - rawProgress) * (1f - rawProgress) * (1f - rawProgress)
                     val wordColor = lerp(
-                        start = textColor.copy(alpha = 0.48f),
+                        start = textColor.copy(alpha = 0.36f),
                         stop = textColor,
-                        fraction = wordProgress
+                        fraction = easedProgress
                     )
-                    withStyle(SpanStyle(color = wordColor)) {
+                    val isCurrentlySinging = rawProgress in 0.01f..0.99f
+                    withStyle(
+                        SpanStyle(
+                            color = wordColor,
+                            fontWeight = if (easedProgress > 0.35f) FontWeight.ExtraBold else FontWeight.Bold,
+                            shadow = if (isCurrentlySinging) {
+                                Shadow(
+                                    color = textColor.copy(alpha = 0.55f),
+                                    offset = Offset.Zero,
+                                    blurRadius = 20f
+                                )
+                            } else {
+                                null
+                            }
+                        )
+                    ) {
                         append(word.text)
                     }
                     if (idx < line.words.lastIndex && !word.text.endsWith(" ")) {
@@ -379,4 +396,94 @@ private fun findActiveLineIndex(lines: List<LyricLine>, positionMs: Long): Int {
         }
     }
     return result
+}
+
+/**
+ * Single-line Apple-style word-by-word lyrics preview shown above the player progress bar.
+ * Tapping expands smoothly into the full-screen AppleLyricsView.
+ */
+@Composable
+fun WordSyncedLyricsPreviewLine(
+    lyrics: LyricsResult?,
+    currentPositionMs: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    textColor: Color = Color.White
+) {
+    val activeLine = remember(lyrics, currentPositionMs) {
+        if (lyrics == null || lyrics.lines.isEmpty()) null
+        else if (lyrics.isSynced) {
+            val idx = findActiveLineIndex(lyrics.lines, currentPositionMs).coerceAtLeast(0)
+            lyrics.lines.getOrNull(idx)
+        } else {
+            lyrics.lines.firstOrNull()
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (activeLine == null || activeLine.isInstrumental) {
+            Icon(
+                imageVector = Icons.Rounded.Lyrics,
+                contentDescription = null,
+                tint = textColor.copy(alpha = 0.78f),
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (activeLine?.isInstrumental == true) "Instrumental" else "Lyrics",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = textColor.copy(alpha = 0.78f),
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+        } else if (lyrics?.isWordSynced == true && activeLine.words.isNotEmpty()) {
+            val annotated = remember(activeLine.words, currentPositionMs, textColor) {
+                buildAnnotatedString {
+                    activeLine.words.forEachIndexed { idx, word ->
+                        val wordDuration = (word.endTimeMs - word.startTimeMs).coerceAtLeast(1L)
+                        val raw = ((currentPositionMs - word.startTimeMs).toFloat() / wordDuration).coerceIn(0f, 1f)
+                        val eased = 1f - (1f - raw) * (1f - raw)
+                        val color = lerp(textColor.copy(alpha = 0.45f), textColor, eased)
+                        withStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold)) {
+                            append(word.text)
+                        }
+                        if (idx < activeLine.words.lastIndex && !word.text.endsWith(" ")) {
+                            append(" ")
+                        }
+                    }
+                }
+            }
+            Text(
+                text = annotated,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            Text(
+                text = activeLine.text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = textColor.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = ">",
+            style = MaterialTheme.typography.bodyMedium,
+            color = textColor.copy(alpha = 0.65f)
+        )
+    }
 }

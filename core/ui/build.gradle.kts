@@ -40,6 +40,9 @@ dependencies {
     implementation(libs.androidx.palette.ktx)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.common)
     api(libs.haze)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

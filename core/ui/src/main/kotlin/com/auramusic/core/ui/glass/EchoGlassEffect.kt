@@ -63,7 +63,7 @@ fun Modifier.echoLiquidGlass(
 ): Modifier {
     val backdrop = LocalAppBackdrop.current
     val echoGlass = LocalEchoGlassSettings.current
-    if (backdrop == null || !echoGlass.globalEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+    if (backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
 
     val customization = LocalUiCustomization.current
     val mat = customization.liquidMaterial
@@ -77,6 +77,25 @@ fun Modifier.echoLiquidGlass(
     val auraColors = AuraTheme.colors
     val resolvedTint = tintColor ?: auraColors.glassFill
     val resolvedOpacity = surfaceOpacity ?: echoGlass.surfaceOpacity.coerceIn(0.05f, 0.75f)
+
+    // When Liquid Glass is turned OFF, switch cleanly to normal frosted blur (no lens refraction shader)
+    if (!echoGlass.globalEnabled) {
+        return drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                if (blurPx > 0f) blur(blurPx)
+            },
+            highlight = null,
+            shadow = null,
+            onDrawSurface = {
+                if (resolvedOpacity > 0f) {
+                    drawRect(color = resolvedTint.copy(alpha = resolvedOpacity.coerceAtLeast(0.45f)), size = size)
+                }
+            },
+            backdropScale = resolutionScale
+        )
+    }
 
     return drawBackdrop(
         backdrop = backdrop,

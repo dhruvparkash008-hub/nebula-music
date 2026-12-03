@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 data class ConnectedAccountsState(
     val youtubeMusicConnected: Boolean = false,
     val youtubeMusicAccountName: String? = null,
+    val youtubeMusicAccountPhotoUrl: String? = null,
     val youtubeMusicCookiePresent: Boolean = false,
     val spotifyConnected: Boolean = false,
     val spotifyDisplayName: String? = null,

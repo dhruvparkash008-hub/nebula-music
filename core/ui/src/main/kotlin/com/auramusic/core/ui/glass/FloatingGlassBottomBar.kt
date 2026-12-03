@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,8 +35,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextOverflow
+import com.auramusic.core.model.Track
+import com.auramusic.core.ui.components.AuraArtwork
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,9 +82,138 @@ enum class AuraNavTab(
     val icon: ImageVector
 ) {
     HOME("Home", Icons.Rounded.Home),
-    SEARCH("Search", Icons.Rounded.Search),
     EXPLORE("Explore", Icons.Rounded.Explore),
-    PROFILE("Profile", Icons.Rounded.Person)
+    LIBRARY("Library", Icons.Rounded.LibraryMusic),
+    SEARCH("Search", Icons.Rounded.Search)
+}
+
+/**
+ * Nebula 4-tab Apple-style dock:
+ * - Expanded: full MiniPlayer pill stacked above the 4-tab Liquid Glass bar.
+ * - Collapsed (on scroll): single row with Home orb on LEFT, shortened MiniPlayer in CENTER, Search orb on RIGHT.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NebulaCollapsedDockRow(
+    track: Track?,
+    isPlaying: Boolean,
+    selectedTab: AuraNavTab,
+    hazeState: HazeState?,
+    onSelectTab: (AuraNavTab) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onExpandPlayer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val auraColors = AuraTheme.colors
+    val customization = LocalUiCustomization.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Left: Home Orb
+        LiquidGlassSurface(
+            hazeState = hazeState,
+            shape = CircleShape,
+            cornerRadius = 28.dp,
+            tintColor = auraColors.glassFill,
+            blurRadius = customization.glassBlurDp.dp,
+            refractionStrength = customization.refractionStrength,
+            modifier = Modifier
+                .size(54.dp)
+                .clickable { onSelectTab(AuraNavTab.HOME) }
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Home,
+                    contentDescription = "Home",
+                    tint = if (selectedTab == AuraNavTab.HOME) Color.White else auraColors.textSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        // Center: Shortened MiniPlayer Pill
+        if (track != null) {
+            LiquidGlassSurface(
+                hazeState = hazeState,
+                shape = RoundedCornerShape(28.dp),
+                cornerRadius = 28.dp,
+                tintColor = auraColors.glassFill,
+                blurRadius = customization.glassBlurDp.dp,
+                refractionStrength = customization.refractionStrength,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp)
+                    .clickable { onExpandPlayer() }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AuraArtwork(
+                        artworkUrl = track.artworkUrl,
+                        contentDescription = track.title,
+                        cornerRadius = 10.dp,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Spacer(Modifier.size(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                        )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play/Pause",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+
+        // Right: Search Orb
+        LiquidGlassSurface(
+            hazeState = hazeState,
+            shape = CircleShape,
+            cornerRadius = 28.dp,
+            tintColor = auraColors.glassFill,
+            blurRadius = customization.glassBlurDp.dp,
+            refractionStrength = customization.refractionStrength,
+            modifier = Modifier
+                .size(54.dp)
+                .clickable { onSelectTab(AuraNavTab.SEARCH) }
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = if (selectedTab == AuraNavTab.SEARCH) Color.White else auraColors.textSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable

@@ -41,7 +41,8 @@ private data class LrcLibRecord(
 class LyricsRepository @Inject constructor(
     private val httpClient: HttpClient,
     private val json: Json,
-    private val ytClient: YouTubeMusicClient
+    private val ytClient: YouTubeMusicClient,
+    private val bitChordProviders: BitChordLyricsProviders
 ) {
     companion object {
         private const val LRCLIB_GET_URL = "https://lrclib.net/api/get"
@@ -61,6 +62,9 @@ class LyricsRepository @Inject constructor(
         val cleanTitle = sanitizeTitle(track.title)
         val cleanArtist = sanitizeArtist(track.artist)
         val durationSec = (track.durationMs / 1000L).takeIf { it > 0L }
+
+        // BitChord 12-provider word/syllable-synced chain (BiniLyrics, lrc.red, BetterLyrics, LyricsPlus, SimpMusic, PaxSenix, Unison, KuGou, Megalobiz, Genius)
+        bitChordProviders.fetchBestLyrics(track, cleanTitle, cleanArtist)?.let { return@withContext it }
 
         fetchFromLrcLibGet(track, cleanTitle, cleanArtist, durationSec)?.let { return@withContext it }
         fetchFromLrcLibSearch(track, cleanTitle, cleanArtist, durationSec)?.let { return@withContext it }

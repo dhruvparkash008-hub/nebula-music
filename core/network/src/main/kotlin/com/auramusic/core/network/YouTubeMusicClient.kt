@@ -121,6 +121,25 @@ class YouTubeMusicClient @Inject constructor(
     @Volatile
     private var cachedVisitorData: String? = null
 
+    suspend fun getArtistPhotoUrl(artistName: String): String? = withContext(Dispatchers.IO) {
+        val primaryArtist = artistName.split(",", "&", "feat.", "ft.", "•")
+            .firstOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: return@withContext null
+
+        val artistBody = buildContextBody(InnerTubeClient.WEB_REMIX) {
+            put("query", primaryArtist)
+            put("params", "EgWKAQIgAWoKEAkQChADEAUQBA%3D%3D")
+        }
+        val root = postInnerTube("search", artistBody, InnerTubeClient.WEB_REMIX) ?: return@withContext null
+        val items = mutableListOf<JsonObject>()
+        collectObjectsByKey(root, "musicResponsiveListItemRenderer", items)
+        items.firstNotNullOfOrNull { item ->
+            extractThumbnailUrl(item)
+        }
+    }
+
     suspend fun searchTracks(query: String): List<Track> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@withContext emptyList()
@@ -646,8 +665,27 @@ class YouTubeMusicClient @Inject constructor(
             ?: obj["thumbnails"]?.jsonArray
             ?: obj["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray
         val array = direct ?: return null
-        return array.mapNotNull { (it as? JsonObject)?.get("url")?.jsonPrimitive?.contentOrNull }
-            .lastOrNull()
+        val raw = array.mapNotNull { (it as? JsonObject)?.get("url")?.jsonPrimitive?.contentOrNull }
+            .lastOrNull() ?: return null
+        return upgradeArtworkUrl(raw)
+    }
+
+    private fun upgradeArtworkUrl(url: String): String {
+        val clean = url.trim()
+        return when {
+            clean.contains("googleusercontent.com") || clean.contains("ggpht.com") -> {
+                val base = clean.substringBefore("=")
+                "$base=w1080-h1080-l90-rj"
+            }
+            clean.contains("i.ytimg.com") || clean.contains("img.youtube.com") -> {
+                clean.substringBefore("?")
+                    .replace("/default.jpg", "/hq720.jpg")
+                    .replace("/mqdefault.jpg", "/hq720.jpg")
+                    .replace("/hqdefault.jpg", "/hq720.jpg")
+                    .replace("/sddefault.jpg", "/hq720.jpg")
+            }
+            else -> clean
+        }
     }
 
     private fun collectObjectsByKey(

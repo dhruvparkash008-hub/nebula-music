@@ -111,7 +111,8 @@ class CrossfadeEngine @Inject constructor() {
     }
 
     private fun startMonitoringIfNeeded() {
-        if (crossfadeSeconds <= 0f || activePlayer == null || standbyPlayer == null) return
+        val effectiveFade = if (automixEnabled) max(crossfadeSeconds, 8f) else crossfadeSeconds
+        if (effectiveFade <= 0f || activePlayer == null || standbyPlayer == null) return
         if (monitorJob?.isActive == true) return
 
         monitorJob = scope.launch {
@@ -119,7 +120,7 @@ class CrossfadeEngine @Inject constructor() {
                 delay(MONITOR_INTERVAL_MS)
                 val outgoing = activePlayer ?: continue
                 val incoming = standbyPlayer ?: continue
-                val fadeSec = crossfadeSeconds
+                val fadeSec = if (automixEnabled) max(crossfadeSeconds, 8f) else crossfadeSeconds
 
                 if (fadeSec <= 0f || isCrossfading) continue
                 if (!outgoing.isPlaying || !outgoing.hasNextMediaItem()) continue
@@ -227,7 +228,7 @@ class CrossfadeEngine @Inject constructor() {
     }
 
     companion object {
-        private const val MONITOR_INTERVAL_MS = 150L
-        private const val FRAME_INTERVAL_MS = 16L
+        private const val MONITOR_INTERVAL_MS = 120L
+        private const val FRAME_INTERVAL_MS = 8L
     }
 }

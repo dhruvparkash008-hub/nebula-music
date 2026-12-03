@@ -30,6 +30,7 @@ class AccountPreferences @Inject constructor(
     private object Keys {
         val YTM_COOKIE = stringPreferencesKey("ytm_cookie")
         val YTM_ACCOUNT_NAME = stringPreferencesKey("ytm_account_name")
+        val YTM_ACCOUNT_PHOTO_URL = stringPreferencesKey("ytm_account_photo_url")
 
         val SPOTIFY_ACCESS_TOKEN = stringPreferencesKey("spotify_access_token")
         val SPOTIFY_REFRESH_TOKEN = stringPreferencesKey("spotify_refresh_token")
@@ -45,12 +46,14 @@ class AccountPreferences @Inject constructor(
     val accountsState: Flow<ConnectedAccountsState> = dataStore.data.map { prefs ->
         val ytmCookie = prefs[Keys.YTM_COOKIE]?.takeIf { it.isNotBlank() }
         val ytmName = prefs[Keys.YTM_ACCOUNT_NAME]?.takeIf { it.isNotBlank() }
+        val ytmPhoto = prefs[Keys.YTM_ACCOUNT_PHOTO_URL]?.takeIf { it.isNotBlank() }
         val spotifyToken = prefs[Keys.SPOTIFY_ACCESS_TOKEN]?.takeIf { it.isNotBlank() }
         val spotifyName = prefs[Keys.SPOTIFY_DISPLAY_NAME]?.takeIf { it.isNotBlank() }
 
         ConnectedAccountsState(
             youtubeMusicConnected = ytmCookie != null,
             youtubeMusicAccountName = ytmName,
+            youtubeMusicAccountPhotoUrl = ytmPhoto,
             youtubeMusicCookiePresent = ytmCookie != null,
             spotifyConnected = spotifyToken != null,
             spotifyDisplayName = spotifyName,

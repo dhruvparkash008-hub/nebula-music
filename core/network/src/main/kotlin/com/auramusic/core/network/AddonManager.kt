@@ -184,9 +184,42 @@ class AddonManager @Inject constructor(
 
                 if (resolved != null) return@withContext resolved
             }
+
+            // Fallback: BitChord-style HiFi / Tidal API (/search/?s=... -> /track/?id=...&quality=LOSSLESS)
+            val hifiResolved = resolveViaHifiApi(baseUrl, track, addon)
+            if (hifiResolved != null) return@withContext hifiResolved
         }
         null
     }
+
+    private suspend fun resolveViaHifiApi(
+        baseUrl: String,
+        track: Track,
+        addon: MusicAddon
+    ): ResolvedStream? = runCatching {
+        val searchQuery = "${track.artist} ${track.title}".trim()
+        val searchUrl = "$baseUrl/search/"
+        val searchResponse = httpClient.get(searchUrl) {
+            header("User-Agent", "AuraMusic/1.0 (Android)")
+            parameter("s", searchQuery)
+        }
+        if (!searchResponse.status.isSuccess()) return@runCatching null
+        val searchJson = runCatching { json.parseToJsonElement(searchResponse.bodyAsText()) }.getOrNull() ?: return@runCatching null
+        val rootObj = searchJson as? JsonObject ?: return@runCatching null
+        val dataObj = rootObj["data"] as? JsonObject ?: rootObj
+        val items = (dataObj["items"] as? JsonArray) ?: (rootObj["items"] as? JsonArray) ?: return@runCatching null
+        val firstItem = items.firstOrNull() as? JsonObject ?: return@runCatching null
+        val trackId = (firstItem["id"] as? JsonPrimitive)?.contentOrNull ?: return@runCatching null
+
+        val quality = if (addon.supportsLossless) "LOSSLESS" else "HIGH"
+        val trackResponse = httpClient.get("$baseUrl/track/") {
+            header("User-Agent", "AuraMusic/1.0 (Android)")
+            parameter("id", trackId)
+            parameter("quality", quality)
+        }
+        if (!trackResponse.status.isSuccess()) return@runCatching null
+        parseAddonBody(trackResponse.bodyAsText().trim(), addon)
+    }.getOrNull()
 
     private suspend fun queryAddonUrl(url: String, addon: MusicAddon): ResolvedStream? = runCatching {
         val response = httpClient.get(url) {
@@ -233,6 +266,35 @@ class AddonManager @Inject constructor(
             else -> return null
         }
 
+        // Handle HiFi API base64-encoded manifest if present
+        val manifestB64 = (obj["manifest"] as? JsonPrimitive)?.contentOrNull
+        if (!manifestB64.isNullOrBlank()) {
+            val decodedManifest = runCatching {
+                String(android.util.Base64.decode(manifestB64, android.util.Base64.DEFAULT))
+            }.getOrNull()
+            if (!decodedManifest.isNullOrBlank()) {
+                val manifestObj = runCatching { json.parseToJsonElement(decodedManifest) as? JsonObject }.getOrNull()
+                val manifestUrl = (manifestObj?.get("urls") as? JsonArray)
+                    ?.firstOrNull()
+                    ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                    ?.takeIf { isSafeExternalHttpsUrl(it) }
+                if (manifestUrl != null) {
+                    val mimeType = (manifestObj["mimeType"] as? JsonPrimitive)?.contentOrNull ?: "audio/flac"
+                    val codecs = (manifestObj["codecs"] as? JsonPrimitive)?.contentOrNull?.uppercase() ?: "FLAC"
+                    val bitrate = ((obj["bitDepth"] as? JsonPrimitive)?.intOrNull ?: 16) * 44100 / 1000
+                    return ResolvedStream(
+                        uri = manifestUrl,
+                        mimeType = mimeType,
+                        codec = codecs,
+                        bitrateKbps = bitrate.coerceAtLeast(1411),
+                        sampleRateHz = (obj["sampleRate"] as? JsonPrimitive)?.intOrNull ?: 44100,
+                        bitDepth = (obj["bitDepth"] as? JsonPrimitive)?.intOrNull ?: 16,
+                        isLossless = addon.supportsLossless && isLosslessFormat(codecs, mimeType)
+                    )
+                }
+            }
+        }
+
         val streamUrl = listOf("url", "streamUrl", "stream_url", "audioUrl", "audio_url", "link", "OriginalTrackUrl")
             .firstNotNullOfOrNull { key ->
                 (obj[key] as? JsonPrimitive)?.contentOrNull?.takeIf { isSafeExternalHttpsUrl(it) }
@@ -274,10 +336,15 @@ class AddonManager @Inject constructor(
 
     private fun isSafeExternalHttpsUrl(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
-        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val isHttps = uri.scheme.equals("https", ignoreCase = true)
+        val isHttp = uri.scheme.equals("http", ignoreCase = true)
+        if (!isHttps && !isHttp) return false
         val host = uri.host?.lowercase() ?: return false
-        if (host == "localhost" || host.endsWith(".local")) return false
-        val addr = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return true
+        if (host == "localhost" || host.endsWith(".local")) return isHttp
+        val addr = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return isHttps
+        if (isHttp) {
+            return addr.isSiteLocalAddress || addr.isLoopbackAddress
+        }
         return !addr.isLoopbackAddress && !addr.isSiteLocalAddress && !addr.isLinkLocalAddress && !addr.isAnyLocalAddress
     }
 

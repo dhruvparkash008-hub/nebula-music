@@ -42,7 +42,7 @@ import com.auramusic.core.model.AiProvider
 import com.auramusic.core.model.AiRecommendationSet
 import com.auramusic.core.model.Track
 import com.auramusic.core.ui.components.TrackRow
-import com.auramusic.core.ui.glass.LiquidGlassSurface
+import com.auramusic.core.ui.glass.GlassCardSurface
 import com.auramusic.core.ui.theme.AuraTheme
 import dev.chrisbanes.haze.HazeState
 
@@ -118,10 +118,8 @@ fun AiHubScreen(
 
         // Prompt & Generator Card
         item {
-            LiquidGlassSurface(
-                hazeState = hazeState,
+            GlassCardSurface(
                 shape = RoundedCornerShape(24.dp),
-                cornerRadius = 24.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -172,10 +170,8 @@ fun AiHubScreen(
         // Generated Mix Results
         if (recommendation != null && recommendation.tracks.isNotEmpty()) {
             item {
-                LiquidGlassSurface(
-                    hazeState = hazeState,
+                GlassCardSurface(
                     shape = RoundedCornerShape(24.dp),
-                    cornerRadius = 24.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -217,10 +213,8 @@ fun AiHubScreen(
 
         // AI Provider Setup Card
         item {
-            LiquidGlassSurface(
-                hazeState = hazeState,
+            GlassCardSurface(
                 shape = RoundedCornerShape(24.dp),
-                cornerRadius = 24.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(

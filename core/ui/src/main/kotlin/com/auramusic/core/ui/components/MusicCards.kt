@@ -83,6 +83,23 @@ import com.auramusic.core.ui.theme.AuraTypographyTokens
 import com.auramusic.core.ui.theme.LocalUiCustomization
 import dev.chrisbanes.haze.HazeState
 
+private fun resolveHighResArtworkUrl(url: String?): String? {
+    val clean = url?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    return when {
+        clean.contains("googleusercontent.com") || clean.contains("ggpht.com") -> {
+            "${clean.substringBefore("=")}=w1080-h1080-l90-rj"
+        }
+        clean.contains("i.ytimg.com") || clean.contains("img.youtube.com") -> {
+            clean.substringBefore("?")
+                .replace("/default.jpg", "/hq720.jpg")
+                .replace("/mqdefault.jpg", "/hq720.jpg")
+                .replace("/hqdefault.jpg", "/hq720.jpg")
+                .replace("/sddefault.jpg", "/hq720.jpg")
+        }
+        else -> clean
+    }
+}
+
 @Composable
 fun AuraArtwork(
     artworkUrl: String?,
@@ -93,9 +110,10 @@ fun AuraArtwork(
 ) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(cornerRadius)
-    val request = remember(artworkUrl, context) {
+    val highResUrl = remember(artworkUrl) { resolveHighResArtworkUrl(artworkUrl) }
+    val request = remember(highResUrl, context) {
         ImageRequest.Builder(context)
-            .data(artworkUrl)
+            .data(highResUrl)
             .crossfade(250)
             .build()
     }
@@ -238,15 +256,6 @@ fun TrackRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (isLossless && showQualityBadges) {
-                    AudioQualityBadge(
-                        formatLabel = track.formatLabel,
-                        sampleRateHz = track.sampleRateHz,
-                        bitDepth = track.bitDepth,
-                        isLossless = true,
-                        compact = true
-                    )
-                }
             }
         }
 

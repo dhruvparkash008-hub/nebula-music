@@ -3,17 +3,18 @@ package com.auramusic.app.ui
 import android.content.Context
 import android.media.AudioManager
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,36 +30,59 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HeartBroken
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.VolumeDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,19 +92,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import coil3.compose.AsyncImage
 import com.auramusic.app.AuraSettingsDataStore
-import com.auramusic.core.model.ArtworkStyle
 import com.auramusic.core.model.LyricsResult
 import com.auramusic.core.model.PlaybackAudioInfo
 import com.auramusic.core.model.SleepTimerOption
@@ -88,23 +114,29 @@ import com.auramusic.core.model.Track
 import com.auramusic.core.ui.components.AuraArtwork
 import com.auramusic.core.ui.components.TrackRow
 import com.auramusic.core.ui.lyrics.AppleLyricsView
-import com.auramusic.core.ui.motion.AnimatedPlayPauseButton
-import com.auramusic.core.ui.motion.AnimatedSkipButton
+import com.auramusic.core.ui.lyrics.WordSyncedLyricsPreviewLine
 import com.auramusic.core.ui.motion.AudioQualityBadge
 import com.auramusic.core.ui.motion.AuraCanvasArtwork
 import com.auramusic.core.ui.motion.MeshGradientBackground
 import com.auramusic.core.ui.motion.PlayerSheetMotion
+import com.auramusic.core.ui.motion.ShaderGradientPaisleyBackdrop
 import com.auramusic.core.ui.reactbits.ElasticScrubber
 import com.auramusic.core.ui.theme.AuraTheme
+import com.auramusic.core.ui.theme.rememberArtworkPalette
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
 private enum class PlayerPanelMode { ARTWORK, LYRICS, QUEUE }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingSheet(
     track: Track,
     queue: List<Track> = emptyList(),
+    canvasUrl: String? = null,
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
@@ -135,13 +167,16 @@ fun NowPlayingSheet(
 ) {
     val context = LocalContext.current
     var panelMode by remember { mutableStateOf(PlayerPanelMode.ARTWORK) }
-    val showLyrics = panelMode == PlayerPanelMode.LYRICS
+    var showBitChordOptionsMenu by remember { mutableStateOf(false) }
+    var showAudioOutputSheet by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+
     val hideVolumeBar by AuraSettingsDataStore.hideVolumeBar(context).collectAsState(initial = false)
     val animatedCanvas by AuraSettingsDataStore.animatedCanvas(context).collectAsState(initial = true)
     val showNerdStats by AuraSettingsDataStore.nerdStats(context).collectAsState(initial = false)
-    var showRemainingTime by remember { mutableStateOf(false) }
+
+    val artworkPalette = rememberArtworkPalette(imageUrl = track.artworkUrl, dark = true)
     val hazeState = remember { HazeState() }
-    val artworkStyle = AuraTheme.customization.artworkStyle
     val scope = rememberCoroutineScope()
     val sheetMotion = remember(scope) { PlayerSheetMotion(scope) }
 
@@ -156,35 +191,19 @@ fun NowPlayingSheet(
             (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8).toFloat() / maxVolume
         )
     }
-    LaunchedEffect(Unit) {
-        sheetMotion.open()
-    }
+
+    LaunchedEffect(Unit) { sheetMotion.open() }
 
     val artworkScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.90f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        targetValue = if (isPlaying) 1f else 0.94f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "artworkScale"
-    )
-
-    val vinylRotation by rememberInfiniteTransition(label = "vinylSpin").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "vinylAngle"
     )
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                translationY = if (sheetMotion.holding) sheetMotion.held else 0f
-            }
+            .graphicsLayer { translationY = if (sheetMotion.holding) sheetMotion.held else 0f }
             .pointerInput(Unit) {
                 val velocityTracker = VelocityTracker()
                 detectVerticalDragGestures(
@@ -205,379 +224,421 @@ fun NowPlayingSheet(
                 )
             }
     ) {
-        MeshGradientBackground(
-            artworkUrl = track.artworkUrl,
+        // 1. Nebula ShaderGradient + dynamic artwork mesh backdrop (haze source)
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(state = hazeState)
-        )
-        Image(
-            painter = painterResource(id = com.auramusic.core.ui.R.drawable.bg_mandala_maroon),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        ) {
+            ShaderGradientPaisleyBackdrop(
+                modifier = Modifier.fillMaxSize()
+            )
+            MeshGradientBackground(
+                artworkUrl = track.artworkUrl,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.58f }
+            )
+        }
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = 0.22f }
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            artworkPalette.background.copy(alpha = 0.45f),
+                            artworkPalette.wash.copy(alpha = 0.78f),
+                            artworkPalette.background.copy(alpha = 0.92f)
+                        )
+                    )
+                )
         )
 
+        // 2. Full-bleed top hero artwork when in ARTWORK mode (matches BitChord screenshots 1 & 3)
+        if (panelMode == PlayerPanelMode.ARTWORK) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.54f)
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        scaleX = artworkScale
+                        scaleY = artworkScale
+                    }
+            ) {
+                AsyncImage(
+                    model = track.artworkUrl,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (animatedCanvas) {
+                    AuraCanvasArtwork(
+                        canvasUrl = canvasUrl,
+                        isPlaying = isPlaying,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                // Seamless dissolve into the mesh backdrop
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.45f)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    artworkPalette.wash.copy(alpha = 0.85f),
+                                    artworkPalette.background.copy(alpha = 0.95f)
+                                )
+                            )
+                        )
+                )
+            }
+        }
+
+        // 3. Main Foreground Column
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Collapse",
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
+            // Top Pill Handle
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.45f))
+                    .clickable { onDismiss() }
+            )
 
+            if (panelMode == PlayerPanelMode.ARTWORK) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Playing from Queue",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f)
+                )
+                // Push controls to the lower half below the full-bleed hero
+                Spacer(Modifier.weight(1f))
+
+                // Centered "Best Part" frosted pill (Screenshot 1)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                        .clickable { onSeekTo((durationMs * 0.35f).toLong()) }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text(
-                        text = audioInfo.outputDeviceName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.9f)
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = {
-                        panelMode = if (panelMode == PlayerPanelMode.LYRICS) PlayerPanelMode.ARTWORK else PlayerPanelMode.LYRICS
-                    }) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = "Lyrics",
-                            tint = if (panelMode == PlayerPanelMode.LYRICS) AuraTheme.colors.accent else Color.White.copy(alpha = 0.85f)
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
                         )
-                    }
-                    IconButton(onClick = {
-                        panelMode = if (panelMode == PlayerPanelMode.QUEUE) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
-                    }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "Queue",
-                            tint = if (panelMode == PlayerPanelMode.QUEUE) AuraTheme.colors.accent else Color.White.copy(alpha = 0.85f)
+                        Text(
+                            text = "Best Part",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedContent(targetState = panelMode, label = "playerPanelToggle") { mode ->
-                    when (mode) {
-                        PlayerPanelMode.LYRICS -> {
-                            AppleLyricsView(
-                                lyrics = lyrics,
-                                currentPositionMs = positionMs,
-                                onSeekTo = onSeekTo,
-                                hazeState = hazeState,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        PlayerPanelMode.QUEUE -> {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                item {
-                                    Text(
-                                        text = "Up Next (${queue.size})",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = Color(0xFFF5C26B),
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(vertical = 8.dp)
-                                    )
-                                }
-                                itemsIndexed(queue) { index, qTrack ->
-                                    TrackRow(
-                                        track = qTrack,
-                                        isPlaying = qTrack.id == track.id,
-                                        onClick = { onPlayQueueTrack(index) },
-                                        onMoreClick = {}
-                                    )
-                                }
-                            }
-                        }
-                        PlayerPanelMode.ARTWORK -> {
-                            val corner = when (artworkStyle) {
-                                ArtworkStyle.ROUNDED_CARD -> 24.dp
-                                ArtworkStyle.VINYL_SPIN -> 200.dp
-                                ArtworkStyle.FULL_BLEED -> 6.dp
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(if (artworkStyle == ArtworkStyle.FULL_BLEED) 1f else 0.90f)
-                                    .aspectRatio(1f)
-                                    .graphicsLayer {
-                                        scaleX = artworkScale
-                                        scaleY = artworkScale
-                                        if (artworkStyle == ArtworkStyle.VINYL_SPIN && isPlaying) {
-                                            rotationZ = vinylRotation
-                                        }
-                                    }
-                            ) {
-                                AuraArtwork(
-                                    artworkUrl = track.artworkUrl,
-                                    contentDescription = track.title,
-                                    cornerRadius = corner,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (animatedCanvas) {
-                                    AuraCanvasArtwork(
-                                        canvasUrl = null,
-                                        isPlaying = isPlaying,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = track.artist,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(onClick = onUpgradeQuality) {
-                    Icon(
-                        imageVector = Icons.Rounded.HighQuality,
-                        contentDescription = "Upgrade Quality",
-                        tint = if (audioInfo.isLossless) AuraTheme.colors.losslessGold else Color.White
-                    )
-                }
-                IconButton(onClick = onToggleLike) {
-                    Icon(
-                        imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "Like",
-                        tint = if (track.isLiked) AuraTheme.colors.accent else Color.White
-                    )
-                }
-                IconButton(onClick = onMoreClick) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "More Options",
-                        tint = Color.White
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (AuraTheme.customization.showQualityBadges) {
+                Spacer(Modifier.height(14.dp))
+            } else {
+                // Collapsed mini header for Lyrics & Queue (Screenshot 5)
+                Spacer(Modifier.height(14.dp))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.clickable { onShowStatsForNerds() }) {
-                        AudioQualityBadge(
-                            formatLabel = audioInfo.codec,
-                            sampleRateHz = audioInfo.sampleRateHz,
-                            bitDepth = audioInfo.bitDepth,
-                            isLossless = audioInfo.isLossless,
-                            bitrateKbps = audioInfo.bitrateKbps,
-                            isUpgrading = isUpgradingQuality
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .clickable {
-                                val nextSpeed = when {
-                                    playbackSpeed < 1.0f -> 1.0f
-                                    playbackSpeed < 1.25f -> 1.25f
-                                    playbackSpeed < 1.5f -> 1.5f
-                                    playbackSpeed < 2.0f -> 2.0f
-                                    else -> 0.75f
-                                }
-                                onSpeedChange(nextSpeed)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
+                    AuraArtwork(
+                        artworkUrl = track.artworkUrl,
+                        contentDescription = track.title,
+                        cornerRadius = 10.dp,
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${"%.2f".format(playbackSpeed)}x",
-                            style = AuraTheme.typographyTokens.TabularTimestamp,
-                            color = Color.White
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    var showSleepMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(
-                            onClick = { showSleepMenu = true },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
-                                contentDescription = "Sleep Timer",
-                                tint = if (sleepTimerOption != SleepTimerOption.OFF) AuraTheme.colors.accent else Color.White.copy(alpha = 0.8f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        DropdownMenu(expanded = showSleepMenu, onDismissRequest = { showSleepMenu = false }) {
-                            SleepTimerOption.entries.forEach { opt ->
-                                DropdownMenuItem(
-                                    text = { Text(opt.label) },
-                                    onClick = {
-                                        onSleepTimerSelect(opt)
-                                        showSleepMenu = false
+                    Spacer(Modifier.width(8.dp))
+                    CircleIconButton(
+                        icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        tint = if (track.isLiked) Color(0xFFF5C26B) else Color.White,
+                        onClick = onToggleLike
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    CircleIconButton(
+                        icon = Icons.Rounded.MoreHoriz,
+                        tint = Color.White,
+                        onClick = { showBitChordOptionsMenu = true }
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Lyrics or Queue middle panel
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    AnimatedContent(
+                        targetState = panelMode,
+                        transitionSpec = {
+                            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240)) +
+                                androidx.compose.animation.scaleIn(
+                                    initialScale = 0.94f,
+                                    animationSpec = androidx.compose.animation.core.spring(
+                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioLowBouncy,
+                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                                    )
+                                )) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))
+                        },
+                        label = "panelContent"
+                    ) { mode ->
+                        when (mode) {
+                            PlayerPanelMode.LYRICS -> {
+                                Box(Modifier.fillMaxSize()) {
+                                    AppleLyricsView(
+                                        lyrics = lyrics,
+                                        currentPositionMs = positionMs,
+                                        onSeekTo = onSeekTo,
+                                        hazeState = hazeState,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    // Floating Globe & Translate buttons (Screenshot 5)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        CircleIconButton(
+                                            icon = Icons.Rounded.Language,
+                                            tint = Color.White,
+                                            onClick = onShowStatsForNerds
+                                        )
+                                        CircleIconButton(
+                                            icon = Icons.Rounded.Translate,
+                                            tint = Color.White,
+                                            onClick = onTranslateLyrics
+                                        )
                                     }
-                                )
+                                }
                             }
-                        }
-                    }
-                    IconButton(
-                        onClick = onDownload,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = "Download",
-                            tint = if (track.isDownloaded) AuraTheme.colors.losslessGold else Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    if (showLyrics) {
-                        IconButton(
-                            onClick = onTranslateLyrics,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Translate,
-                                contentDescription = "AI Translate Lyrics",
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(18.dp)
-                            )
+                            PlayerPanelMode.QUEUE -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    item {
+                                        Text(
+                                            text = "Up Next (${queue.size})",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(vertical = 6.dp)
+                                        )
+                                    }
+                                    itemsIndexed(queue) { index, qTrack ->
+                                        TrackRow(
+                                            track = qTrack,
+                                            isPlaying = qTrack.id == track.id,
+                                            onClick = { onPlayQueueTrack(index) },
+                                            onMoreClick = {}
+                                        )
+                                    }
+                                }
+                            }
+                            PlayerPanelMode.ARTWORK -> Unit
                         }
                     }
                 }
+            }
+
+            // Title + Star + (...) row in ARTWORK mode (Screenshot 1)
+            if (panelMode == PlayerPanelMode.ARTWORK) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    CircleIconButton(
+                        icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        tint = if (track.isLiked) Color(0xFFF5C26B) else Color.White,
+                        onClick = onToggleLike
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    CircleIconButton(
+                        icon = Icons.Rounded.MoreHoriz,
+                        tint = Color.White,
+                        onClick = { showBitChordOptionsMenu = true }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
+            // 1-line Word-Synced Lyrics preview above scrubber (ARTWORK mode) or provider attribution (LYRICS mode)
+            if (panelMode == PlayerPanelMode.LYRICS && lyrics != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onShowStatsForNerds() },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Lyrics by ${lyrics.provider}" + if (lyrics.isWordSynced) " • Word-Synced" else "",
+                        style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
+                        color = Color.White.copy(alpha = 0.75f)
+                    )
+                }
+            } else {
+                WordSyncedLyricsPreviewLine(
+                    lyrics = lyrics,
+                    currentPositionMs = positionMs,
+                    onClick = { panelMode = PlayerPanelMode.LYRICS },
+                    textColor = Color.White
+                )
             }
 
             if (showNerdStats) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${audioInfo.codec} • ${audioInfo.sampleRateHz / 1000.0} kHz • ${audioInfo.bitDepth}-bit • ${audioInfo.bitrateKbps} kbps • ${audioInfo.outputDeviceName}",
+                    text = "${audioInfo.codec} • ${audioInfo.sampleRateHz / 1000.0} kHz • ${audioInfo.bitDepth}-bit • ${audioInfo.bitrateKbps} kbps",
                     style = AuraTheme.typographyTokens.TabularTimestamp,
                     color = Color(0xFFF5C26B).copy(alpha = 0.85f),
+                    modifier = Modifier.fillMaxWidth(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
+            // Thin BitChord Scrubber + Remaining Time (-3:24) + FLAC/Lossless badge below scrubber (only after upgrading)
             val safeDuration = durationMs.coerceAtLeast(1L)
             val seekFraction by remember(positionMs, safeDuration) {
-                androidx.compose.runtime.derivedStateOf {
-                    (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-                }
+                derivedStateOf { (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f) }
             }
             ElasticScrubber(
                 value = seekFraction,
                 onValueChange = { fraction -> onSeekTo((fraction * safeDuration).toLong()) },
                 activeColor = Color.White,
-                trackColor = Color.White.copy(alpha = 0.25f)
+                trackColor = Color.White.copy(alpha = 0.28f)
             )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = formatTime(positionMs),
                     style = AuraTheme.typographyTokens.TabularTimestamp,
-                    color = Color.White.copy(alpha = 0.7f)
+                    color = Color.White.copy(alpha = 0.72f)
                 )
+                if (audioInfo.isLossless || isUpgradingQuality) {
+                    AudioQualityBadge(
+                        formatLabel = if (audioInfo.codec.contains("FLAC", ignoreCase = true)) "FLAC" else "Lossless",
+                        sampleRateHz = audioInfo.sampleRateHz,
+                        bitDepth = audioInfo.bitDepth,
+                        isLossless = true,
+                        bitrateKbps = audioInfo.bitrateKbps,
+                        isUpgrading = isUpgradingQuality,
+                        compact = true
+                    )
+                }
                 Text(
-                    text = if (showRemainingTime) {
-                        "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}"
-                    } else {
-                        formatTime(durationMs)
-                    },
+                    text = "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}",
                     style = AuraTheme.typographyTokens.TabularTimestamp,
-                    color = Color.White.copy(alpha = 0.7f),
-                    modifier = Modifier.clickable { showRemainingTime = !showRemainingTime }
+                    color = Color.White.copy(alpha = 0.72f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
+            // Transport Row: FastRewind · Play/Pause · FastForward (Screenshot 1)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onToggleShuffle) {
+                IconButton(onClick = onSkipPrevious, modifier = Modifier.size(52.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (shuffleEnabled) AuraTheme.colors.accent else Color.White.copy(alpha = 0.65f)
+                        imageVector = Icons.Rounded.FastRewind,
+                        contentDescription = "Previous",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp)
                     )
                 }
-                AnimatedSkipButton(isNext = false, onClick = onSkipPrevious, iconSize = 34.dp)
-                AnimatedPlayPauseButton(
-                    isPlaying = isPlaying,
-                    onClick = onTogglePlayPause,
-                    buttonSize = 68.dp,
-                    iconSize = 36.dp
-                )
-                AnimatedSkipButton(isNext = true, onClick = onSkipNext, iconSize = 34.dp)
-                IconButton(onClick = onCycleRepeat) {
+                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(64.dp)) {
                     Icon(
-                        imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) AuraTheme.colors.accent else Color.White.copy(alpha = 0.65f)
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Play/Pause",
+                        tint = Color.White,
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+                IconButton(onClick = onSkipNext, modifier = Modifier.size(52.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = "Next",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp)
                     )
                 }
             }
 
+            // Thin Volume Bar (Screenshot 1)
             if (!hideVolumeBar) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.VolumeDown,
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.65f),
+                        tint = Color.White.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp)
                     )
                     Slider(
@@ -588,24 +649,372 @@ fun NowPlayingSheet(
                             audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
                         },
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFFF5C26B),
-                            activeTrackColor = Color(0xFFF5C26B),
-                            inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
                         ),
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.65f),
+                        tint = Color.White.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
+
+            // Bottom 3-Icon Bar: Lyrics · Audio Output · Queue (Screenshots 1 & 5)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val lyricsActive = panelMode == PlayerPanelMode.LYRICS
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (lyricsActive) Color.White else Color.Transparent)
+                        .clickable {
+                            panelMode = if (lyricsActive) PlayerPanelMode.ARTWORK else PlayerPanelMode.LYRICS
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = "Lyrics",
+                        tint = if (lyricsActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                IconButton(onClick = { showAudioOutputSheet = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Podcasts,
+                        contentDescription = "Audio Output",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                val queueActive = panelMode == PlayerPanelMode.QUEUE
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (queueActive) Color.White else Color.Transparent)
+                        .clickable {
+                            panelMode = if (queueActive) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Queue",
+                        tint = if (queueActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = audioInfo.outputDeviceName,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+        }
+
+        // 4. BitChord Frosted Glass Options Menu Overlay (Screenshot 2)
+        AnimatedVisibility(
+            visible = showBitChordOptionsMenu,
+            enter = fadeIn() + scaleIn(initialScale = 0.92f),
+            exit = fadeOut() + scaleOut(targetScale = 0.92f),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .clickable { showBitChordOptionsMenu = false }
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(top = 12.dp, end = 16.dp, bottom = 18.dp),
+                contentAlignment = Alignment.TopEnd
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .width(276.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .hazeEffect(
+                            state = hazeState,
+                            style = HazeStyle(
+                                backgroundColor = Color(0xCC1E1428),
+                                tint = HazeTint(Color(0xBB1E1428)),
+                                blurRadius = 28.dp
+                            )
+                        )
+                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(26.dp))
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp)
+                    ) {
+                        // Top 3-button quick bar: Like · Dislike · Share
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            QuickMenuAction(
+                                icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                label = "Like",
+                                onClick = {
+                                    onToggleLike()
+                                    showBitChordOptionsMenu = false
+                                }
+                            )
+                            QuickMenuAction(
+                                icon = Icons.Rounded.HeartBroken,
+                                label = "Dislike",
+                                onClick = { showBitChordOptionsMenu = false }
+                            )
+                            QuickMenuAction(
+                                icon = Icons.Rounded.Share,
+                                label = "Share",
+                                onClick = {
+                                    showBitChordOptionsMenu = false
+                                    onMoreClick()
+                                }
+                            )
+                        }
+                        MenuDivider()
+                        MenuOptionRow(Icons.Rounded.AutoAwesome, "Upgrade quality") {
+                            showBitChordOptionsMenu = false
+                            onUpgradeQuality()
+                        }
+                        MenuOptionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist") {
+                            showBitChordOptionsMenu = false
+                            onMoreClick()
+                        }
+                        MenuDivider()
+                        MenuOptionRow(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play next") {
+                            showBitChordOptionsMenu = false
+                            onMoreClick()
+                        }
+                        MenuOptionRow(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") {
+                            showBitChordOptionsMenu = false
+                            onMoreClick()
+                        }
+                        MenuOptionRow(Icons.Rounded.Download, if (track.isDownloaded) "Downloaded" else "Download") {
+                            showBitChordOptionsMenu = false
+                            onDownload()
+                        }
+                        MenuDivider()
+                        MenuOptionRow(Icons.Rounded.Info, "Song Info") {
+                            showBitChordOptionsMenu = false
+                            onShowStatsForNerds()
+                        }
+                        MenuOptionRow(Icons.Rounded.Bedtime, "Sleep timer (${sleepTimerOption.label})") {
+                            showBitChordOptionsMenu = false
+                            showSleepDialog = true
+                        }
+                        MenuOptionRow(
+                            if (shuffleEnabled) Icons.Rounded.Shuffle else Icons.Rounded.Repeat,
+                            if (shuffleEnabled) "Shuffle: On" else "Shuffle: Off"
+                        ) {
+                            onToggleShuffle()
+                        }
+                        MenuOptionRow(
+                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            when (repeatMode) {
+                                Player.REPEAT_MODE_ONE -> "Repeat: One"
+                                Player.REPEAT_MODE_ALL -> "Repeat: All"
+                                else -> "Repeat: Off"
+                            }
+                        ) {
+                            onCycleRepeat()
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. BitChord Audio Output Bottom Sheet (Screenshot 4)
+        if (showAudioOutputSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showAudioOutputSheet = false },
+                containerColor = Color(0xFF1D1824),
+                contentColor = Color.White,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Audio output",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.1f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Smartphone, contentDescription = null, tint = Color.White)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(audioInfo.outputDeviceName, fontWeight = FontWeight.SemiBold)
+                                Text("Playing here", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+                            }
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Cast, contentDescription = null, tint = Color.White)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Cast", fontWeight = FontWeight.SemiBold)
+                                Text("Chromecast and Google Cast speakers", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f))
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showAudioOutputSheet = false
+                                onShowStatsForNerds()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Audio Pipeline", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${audioInfo.bitDepth}-bit ${audioInfo.codec} • ${audioInfo.sampleRateHz / 1000.0} kHz",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.65f)
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f))
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+
+        if (showSleepDialog) {
+            ModalBottomSheet(
+                onDismissRequest = { showSleepDialog = false },
+                containerColor = Color(0xFF1D1824),
+                contentColor = Color.White,
+            ) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Text("Sleep timer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    SleepTimerOption.entries.forEach { opt ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSleepTimerSelect(opt)
+                                    showSleepDialog = false
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(opt.label, modifier = Modifier.weight(1f))
+                            if (opt == sleepTimerOption) Icon(Icons.Rounded.Check, contentDescription = null)
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun CircleIconButton(
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.16f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun QuickMenuAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = Color.White)
+    }
+}
+
+@Composable
+private fun MenuOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(text = title, style = MaterialTheme.typography.bodyMedium, color = Color.White, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun MenuDivider() {
+    HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
 }
 
 private fun formatTime(ms: Long): String {
