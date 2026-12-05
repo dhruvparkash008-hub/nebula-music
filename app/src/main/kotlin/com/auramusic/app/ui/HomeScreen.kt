@@ -265,14 +265,9 @@ fun HomeScreen(
 
         if (isLoading && quickPicks.isEmpty() && homeFeed.isEmpty()) {
             item(key = "home_loading", contentType = "loading") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = AuraTheme.colors.accent)
-                }
+                com.auramusic.core.ui.components.NebulaLoadingIndicator(
+                    label = "Curating your feed..."
+                )
             }
         }
 

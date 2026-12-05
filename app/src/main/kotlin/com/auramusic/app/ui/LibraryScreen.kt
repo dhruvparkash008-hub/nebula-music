@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import com.auramusic.core.ui.motion.springPressScale
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -184,7 +186,7 @@ fun LibraryScreen(
             NebulaTopHeaderBar(
                 title = "Library",
                 subtitle = null,
-                useEditorialSerif = false,
+                useEditorialSerif = true,
                 showSettingsInPill = true,
                 downloadedTracks = downloadedTracks,
                 currentTrackId = currentTrackId,
@@ -209,28 +211,30 @@ fun LibraryScreen(
                     val selected = selectedChip == chip && activeFolder == null
                     Box(
                         modifier = Modifier
+                            .sizeIn(minHeight = 42.dp)
                             .clip(squircleChip)
                             .background(
                                 if (selected) AuraTheme.colors.surfaceCardElevated
-                                else Color.White.copy(alpha = 0.06f)
+                                else AuraTheme.colors.surfaceCard
                             )
                             .border(
                                 width = 1.dp,
                                 color = if (selected) AuraTheme.colors.accent.copy(alpha = 0.65f)
-                                else Color.White.copy(alpha = 0.12f),
+                                else AuraTheme.colors.dividerSubtle,
                                 shape = squircleChip
                             )
-                            .clickable {
+                            .springPressScale(pressedScale = 0.95f) {
                                 activeFolder = null
                                 selectedChip = chip
                             }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = chip.label,
                             style = MaterialTheme.typography.labelLarge,
                             color = if (selected) AuraTheme.colors.textPrimary else AuraTheme.colors.textSecondary,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         )
                     }
                 }
@@ -244,8 +248,8 @@ fun LibraryScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .clip(squirclePill)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), squirclePill)
+                    .background(AuraTheme.colors.surfaceCard)
+                    .border(1.dp, AuraTheme.colors.dividerSubtle, squirclePill)
                     .padding(4.dp)
             ) {
                 LibrarySourceTab(

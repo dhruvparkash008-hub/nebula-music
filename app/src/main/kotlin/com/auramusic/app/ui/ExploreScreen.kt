@@ -105,7 +105,7 @@ fun ExploreScreen(
             }
     }
 
-    val pulse by rememberInfiniteTransition(label = "MandalaPulse").animateFloat(
+    val pulseState = rememberInfiniteTransition(label = "MandalaPulse").animateFloat(
         initialValue = 0.65f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -124,12 +124,12 @@ fun ExploreScreen(
             top = 14.dp,
             bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         item(key = "explore_header") {
             NebulaTopHeaderBar(
                 title = "Explore",
-                subtitle = "Nebula Find • AI Hub • Charts • Desi & Global",
+                subtitle = "Discover new releases, charts, and mixes",
                 useEditorialSerif = true,
                 showSettingsInPill = false,
                 downloadedTracks = downloadedTracks,
@@ -169,7 +169,8 @@ fun ExploreScreen(
                         Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                             val ringColor = AuraTheme.colors.losslessGold
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawCircle(color = ringColor.copy(alpha = 0.28f * pulse), radius = size.minDimension * 0.50f, style = Stroke(1.5.dp.toPx()))
+                                val p = pulseState.value
+                                drawCircle(color = ringColor.copy(alpha = 0.28f * p), radius = size.minDimension * 0.50f, style = Stroke(1.5.dp.toPx()))
                                 drawCircle(color = ringColor.copy(alpha = 0.45f), radius = size.minDimension * 0.34f, style = Stroke(1.2.dp.toPx()))
                             }
                             Icon(
