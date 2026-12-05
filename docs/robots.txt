@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dhruvparkash008-hub.github.io/nebula-music/sitemap.xml
