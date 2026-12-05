@@ -110,8 +110,8 @@ fun ProgressiveTopBlurOverlay(
             .hazeEffect(
                 state = hazeState,
                 style = HazeStyle(
-                    backgroundColor = Color(0xFF030206),
-                    tint = HazeTint(Color(0x38030206)),
+                    backgroundColor = AuraTheme.colors.obsidian,
+                    tint = HazeTint(AuraTheme.colors.obsidian.copy(alpha = 0.22f)),
                     blurRadius = 14.dp
                 )
             )
@@ -201,12 +201,12 @@ fun NebulaTopHeaderBar(
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.11f),
-                            Color(0xFF7C6BFF).copy(alpha = 0.08f)
+                            AuraTheme.colors.glassFill,
+                            AuraTheme.colors.accent.copy(alpha = 0.08f)
                         )
                     )
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.18f), squirclePill)
+                .border(1.dp, AuraTheme.colors.glassBorderTop, squirclePill)
                 .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -254,7 +254,7 @@ fun NebulaTopHeaderBar(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(squircleAvatar)
-                    .border(1.dp, Color.White.copy(alpha = 0.24f), squircleAvatar)
+                    .border(1.dp, AuraTheme.colors.glassBorderTop, squircleAvatar)
                     .clickable { showAvatarPicker = true },
                 contentAlignment = Alignment.Center
             ) {
@@ -285,8 +285,8 @@ fun NebulaTopHeaderBar(
         ModalBottomSheet(
             onDismissRequest = { showAvatarPicker = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF0E0C1D),
-            contentColor = Color.White,
+            containerColor = AuraTheme.colors.obsidianElevated,
+            contentColor = AuraTheme.colors.textPrimary,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
@@ -299,7 +299,7 @@ fun NebulaTopHeaderBar(
                     text = "Cosmic Avatar",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = AuraTheme.colors.textPrimary
                 )
                 Text(
                     text = if (accountsState.youtubeMusicConnected) {
@@ -308,7 +308,7 @@ fun NebulaTopHeaderBar(
                         "Pick a realistic planet or star emblem, or upload your own photo."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = AuraTheme.colors.textSecondary
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -320,7 +320,7 @@ fun NebulaTopHeaderBar(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                                .background(if (selected) AuraTheme.colors.surfaceCardElevated else Color.Transparent)
                                 .clickable {
                                     onUpdateUiConfig(
                                         uiConfig.copy(
@@ -339,12 +339,12 @@ fun NebulaTopHeaderBar(
                                 modifier = Modifier
                                     .size(54.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                    .border(1.dp, AuraTheme.colors.dividerSubtle, RoundedCornerShape(16.dp))
                             )
                             Text(
                                 text = preset.label,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
+                                color = AuraTheme.colors.textPrimary
                             )
                         }
                     }
@@ -369,14 +369,14 @@ fun NebulaTopHeaderBar(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = AuraTheme.colors.textPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Choose Photo", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            Text("Choose Photo", style = MaterialTheme.typography.labelLarge, color = AuraTheme.colors.textPrimary)
                         }
                     }
                     GlassCardSurface(
                         shape = RoundedCornerShape(16.dp),
-                        tintColor = Color.White.copy(alpha = 0.08f),
+                        tintColor = AuraTheme.colors.surfaceCard,
                         modifier = Modifier
                             .weight(1f)
                             .clickable {
@@ -389,9 +389,9 @@ fun NebulaTopHeaderBar(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Settings, contentDescription = null, tint = AuraTheme.colors.textPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Settings", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            Text("Settings", style = MaterialTheme.typography.labelLarge, color = AuraTheme.colors.textPrimary)
                         }
                     }
                 }
@@ -404,8 +404,8 @@ fun NebulaTopHeaderBar(
         ModalBottomSheet(
             onDismissRequest = { showDownloadsSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF0E0C1D),
-            contentColor = Color.White,
+            containerColor = AuraTheme.colors.obsidianElevated,
+            contentColor = AuraTheme.colors.textPrimary,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
@@ -424,14 +424,14 @@ fun NebulaTopHeaderBar(
                         text = "All Downloads (${downloadedTracks.size})",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = AuraTheme.colors.textPrimary
                     )
                 }
                 if (downloadedTracks.isEmpty()) {
                     Text(
                         text = "No downloaded tracks yet. Tap Download from any track menu.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = AuraTheme.colors.textSecondary,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 20.dp)
                     )
                 } else {

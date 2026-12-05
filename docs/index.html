@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Nebula Music — Open-Source Android Music Player (Kotlin &amp; Jetpack Compose)</title>
+  <title>Nebula Music: Open-Source Android Music Player (Kotlin &amp; Jetpack Compose)</title>
   <meta name="description" content="Nebula Music is an open-source Android music player built with Kotlin, Jetpack Compose, and Media3 ExoPlayer. Features a morphing Liquid Glass dock, word-synced lyrics, 10-band EQ, and local DSP AutoMix.">
   <meta name="google-site-verification" content="alxna602pgw_Eer17AqFr8R-DqTlwE2PDm9Q9Yl_04w" />
   <link rel="canonical" href="https://dhruvparkash008-hub.github.io/nebula-music/">
 
   <!-- Open Graph -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Nebula Music — Open-Source Android Music Player">
+  <meta property="og:title" content="Nebula Music: Open-Source Android Music Player">
   <meta property="og:description" content="Modern Android music player built with Kotlin, Jetpack Compose, and Media3. Liquid Glass UI, word-synchronized lyrics, 10-band EQ, and offline DSP AutoMix.">
   <meta property="og:url" content="https://dhruvparkash008-hub.github.io/nebula-music/">
 
   <!-- Twitter / X -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Nebula Music — Open-Source Android Music Player">
+  <meta name="twitter:title" content="Nebula Music: Open-Source Android Music Player">
   <meta name="twitter:description" content="Modern Android music player built with Kotlin, Jetpack Compose, and Media3. Liquid Glass UI, word-synchronized lyrics, 10-band EQ, and offline DSP AutoMix.">
 
   <!-- Structured Data (SoftwareApplication) -->
@@ -42,14 +42,19 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <style>
+    /* Hallmark: v2.0.0 | nebula-music | atmospheric */
     :root {
       --bg: #060510;
       --bg-elevated: #0e0c1d;
       --card: #15122b;
+      --card-hover: #1d193b;
       --border: rgba(167, 139, 250, 0.22);
-      --text: #f8fafc;
+      --border-subtle: rgba(243, 241, 250, 0.08);
+      --text: #f3f1fa;
       --muted: #a5b4fc;
-      --accent: #7c6bff;
+      --accent: #a78bfa;
+      --accent-hover: #baa2fc;
+      --ink-on-accent: #0c0820;
       --gold: #f5c26b;
       --font-display: "Instrument Serif", Georgia, serif;
       --font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -85,7 +90,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      border-bottom: 1px solid var(--border-subtle);
     }
 
     .brand {
@@ -116,6 +121,7 @@
       letter-spacing: -0.025em;
       margin: 0 0 20px;
       font-weight: 400;
+      text-wrap: balance;
     }
 
     .lead {
@@ -128,36 +134,37 @@
     .actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 14px;
+      gap: 16px;
     }
 
     .btn {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 13px 22px;
+      padding: 12px 24px;
       border-radius: 16px;
       font-weight: 600;
       font-size: 0.95rem;
       text-decoration: none;
-      transition: transform 140ms ease-out, background-color 140ms ease-out;
+      transition: transform 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out;
     }
+    .btn:active { transform: translateY(0) scale(0.98); }
     .btn-primary {
       background: var(--accent);
-      color: #ffffff;
+      color: var(--ink-on-accent);
     }
-    .btn-primary:hover { transform: translateY(-1px); background: #8b7cff; }
+    .btn-primary:hover { transform: translateY(-1px); background: var(--accent-hover); }
 
     .btn-secondary {
-      background: var(--card);
+      background: transparent;
       color: var(--text);
       border: 1px solid var(--border);
     }
-    .btn-secondary:hover { transform: translateY(-1px); background: #1d193b; }
+    .btn-secondary:hover { transform: translateY(-1px); background: var(--card-hover); border-color: var(--accent); }
 
     section {
       padding: 48px 0;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      border-top: 1px solid var(--border-subtle);
     }
 
     h2 {
@@ -166,19 +173,21 @@
       font-weight: 400;
       margin: 0 0 24px;
       letter-spacing: -0.02em;
+      text-wrap: balance;
     }
 
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 18px;
+      gap: 20px;
     }
 
     .card {
       background: var(--bg-elevated);
+      color: var(--text);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 22px;
+      padding: 24px;
     }
 
     .card h3 {
@@ -196,7 +205,7 @@
     .stack-list {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 12px;
       list-style: none;
       padding: 0;
       margin: 0;
@@ -206,14 +215,14 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 8px 14px;
+      padding: 8px 16px;
       font-size: 0.88rem;
       color: var(--text);
     }
 
     footer {
       padding: 36px 0 56px;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      border-top: 1px solid var(--border-subtle);
       font-size: 0.88rem;
       color: var(--muted);
       display: flex;
@@ -224,7 +233,7 @@
 
     @media (prefers-reduced-motion: reduce) {
       .btn { transition: none; }
-      .btn:hover { transform: none; }
+      .btn:hover, .btn:active { transform: none; }
     }
   </style>
 </head>
@@ -244,8 +253,7 @@
       <section class="hero" style="border-top: none;">
         <h1>Music deserves an atmosphere.</h1>
         <p class="lead">
-          Nebula Music is an open-source Android music player built with Kotlin, Jetpack Compose, and AndroidX Media3.
-          It pairs an adaptive Liquid Glass interface with word-synchronized lyrics, a 10-band equalizer, and an offline DSP AutoMix engine.
+          Android music player with Liquid Glass, synced lyrics, and AutoMix.
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/dhruvparkash008-hub/nebula-music/releases/download/v2.2.0/Nebula-v2-debug.apk">
@@ -304,7 +312,7 @@
     </main>
 
     <footer>
-      <span>Nebula Music — Open-source under GPL-3.0</span>
+      <span>Nebula Music: Open-source under GPL-3.0</span>
       <span>
         <a href="https://github.com/dhruvparkash008-hub/nebula-music">Repository</a> ·
         <a href="https://github.com/dhruvparkash008-hub/nebula-music/blob/main/LICENSE">License</a>

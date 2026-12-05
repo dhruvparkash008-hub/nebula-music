@@ -681,6 +681,7 @@ private fun AuraRootScreen(
                     onDownload = { viewModel.downloadTrack(track) },
                     onUpgradeQuality = { viewModel.upgradeTrackQuality(track) },
                     onPlayQueueTrack = { idx -> viewModel.playTracks(queue, idx) },
+                    onMoveQueueItem = viewModel::moveQueueItem,
                     onMoreClick = { trackOptionsTarget = track },
                     onSpeedChange = viewModel::setPlaybackSpeed,
                     onSleepTimerSelect = viewModel::setSleepTimer,

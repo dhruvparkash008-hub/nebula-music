@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -170,11 +171,20 @@ fun LibraryScreen(
     val squircleChip = RoundedCornerShape(16.dp)
     val squirclePill = RoundedCornerShape(20.dp)
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isTabletOrLandscape = maxWidth >= 600.dp
+        val folderColumns = if (isTabletOrLandscape) 4 else 2
+        val playlistColumns = when {
+            maxWidth >= 840.dp -> 4
+            isTabletOrLandscape -> 3
+            else -> 2
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
         contentPadding = PaddingValues(
             top = 14.dp,
             bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
@@ -284,7 +294,7 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .clip(squircleChip)
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .background(AuraTheme.colors.surfaceCardElevated)
                             .clickable { activeFolder = null }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
@@ -348,14 +358,14 @@ fun LibraryScreen(
                 }
             }
         } else {
-            // 2-Column Squircle Folder Grid
+            // Adaptive Squircle Folder Grid (2 columns on phone, 4 columns on tablet/landscape)
             item(key = "lib_folder_grid", contentType = "folder_grid") {
-                val pairs = LibraryFolder.entries.chunked(2)
+                val rows = LibraryFolder.entries.chunked(folderColumns)
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    pairs.forEach { rowFolders ->
+                    rows.forEach { rowFolders ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -367,6 +377,9 @@ fun LibraryScreen(
                                     onClick = { activeFolder = folder },
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                            repeat(folderColumns - rowFolders.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -442,7 +455,7 @@ fun LibraryScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .background(AuraTheme.colors.surfaceCardElevated)
                                             .clickable { sortDescending = !sortDescending }
                                             .padding(horizontal = 14.dp, vertical = 8.dp)
                                     ) {
@@ -455,7 +468,7 @@ fun LibraryScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .background(AuraTheme.colors.surfaceCardElevated)
                                             .clickable { sortDescending = !sortDescending }
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
@@ -475,10 +488,10 @@ fun LibraryScreen(
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(
                                             Brush.linearGradient(
-                                                listOf(Color(0xFF7C6BFF), Color(0xFFB366FF))
+                                                listOf(AuraTheme.colors.accent, AuraTheme.colors.roseAccent)
                                             )
                                         )
-                                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                        .border(1.dp, AuraTheme.colors.glassBorderTop, RoundedCornerShape(16.dp))
                                         .springPressScale(pressedScale = 0.95f) { showCreatePlaylistDialog = true }
                                         .padding(horizontal = 14.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -496,8 +509,8 @@ fun LibraryScreen(
                         }
                     }
 
-                    // 2-Column Playlists & Prebuilt Albums Grid
-                    val playlistRows = sortedPlaylists.chunked(2)
+                    // Adaptive Playlists & Prebuilt Albums Grid (2 cols phone, 3-4 cols tablet/landscape)
+                    val playlistRows = sortedPlaylists.chunked(playlistColumns)
                     itemsIndexed(
                         items = playlistRows,
                         key = { idx, row -> "pl_row_${idx}_${row.firstOrNull()?.id}" },
@@ -520,7 +533,7 @@ fun LibraryScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (row.size == 1) {
+                            repeat(playlistColumns - row.size) {
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
@@ -528,14 +541,15 @@ fun LibraryScreen(
                 }
             }
         }
+        }
     }
 
     if (showCreatePlaylistDialog) {
         AlertDialog(
             onDismissRequest = { showCreatePlaylistDialog = false },
-            containerColor = Color(0xFF100E22),
-            titleContentColor = Color.White,
-            textContentColor = Color.White,
+            containerColor = AuraTheme.colors.obsidianElevated,
+            titleContentColor = AuraTheme.colors.textPrimary,
+            textContentColor = AuraTheme.colors.textPrimary,
             shape = RoundedCornerShape(24.dp),
             title = { Text("Create Playlist", fontWeight = FontWeight.Bold) },
             text = {
@@ -563,7 +577,7 @@ fun LibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreatePlaylistDialog = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                    Text("Cancel", color = AuraTheme.colors.textSecondary)
                 }
             }
         )
@@ -581,7 +595,7 @@ private fun LibrarySourceTab(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) Color(0xFFE5E7EB) else Color.Transparent)
+            .background(if (selected) AuraTheme.colors.textPrimary else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -590,7 +604,7 @@ private fun LibrarySourceTab(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) Color(0xFF0A0914) else AuraTheme.colors.textSecondary,
+            tint = if (selected) AuraTheme.colors.obsidian else AuraTheme.colors.textSecondary,
             modifier = Modifier.size(17.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))
@@ -598,7 +612,7 @@ private fun LibrarySourceTab(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) Color(0xFF0A0914) else AuraTheme.colors.textSecondary,
+            color = if (selected) AuraTheme.colors.obsidian else AuraTheme.colors.textSecondary,
             maxLines = 1
         )
     }
@@ -613,7 +627,7 @@ private fun LibraryFolderSquircle(
 ) {
     GlassCardSurface(
         shape = RoundedCornerShape(20.dp),
-        tintColor = Color.White.copy(alpha = 0.06f),
+        tintColor = AuraTheme.colors.surfaceCard.copy(alpha = 0.65f),
         modifier = modifier.springPressScale(pressedScale = 0.96f, onClick = onClick)
     ) {
         Row(
@@ -660,7 +674,7 @@ private fun LibraryPlaylistGridCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF161326)),
+                .background(AuraTheme.colors.surfaceCard),
             contentAlignment = Alignment.Center
         ) {
             if (collageUrls.size >= 4) {

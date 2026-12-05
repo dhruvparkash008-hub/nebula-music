@@ -422,6 +422,10 @@ class AuraViewModel @Inject constructor(
         _statusMessage.value = "Added to queue: ${track.title}"
     }
 
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        playbackController.moveQueueItem(fromIndex, toIndex)
+    }
+
     fun upgradeTrackQuality(track: Track) {
         viewModelScope.launch {
             _isUpgradingQuality.value = true

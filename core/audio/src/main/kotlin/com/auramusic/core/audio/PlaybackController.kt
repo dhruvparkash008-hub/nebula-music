@@ -247,6 +247,23 @@ class PlaybackController @Inject constructor(
         }
     }
 
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val currentQueue = trackQueueRegistry.queue.value
+        if (fromIndex !in currentQueue.indices || toIndex !in currentQueue.indices || fromIndex == toIndex) {
+            return
+        }
+        val mutable = currentQueue.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        trackQueueRegistry.setQueue(mutable)
+
+        withController { controller ->
+            if (fromIndex in 0 until controller.mediaItemCount && toIndex in 0 until controller.mediaItemCount) {
+                controller.moveMediaItem(fromIndex, toIndex)
+            }
+        }
+    }
+
     /**
      * Seamlessly hot-swaps the currently playing track to a newly resolved Lossless stream
      * at the exact current playback position.

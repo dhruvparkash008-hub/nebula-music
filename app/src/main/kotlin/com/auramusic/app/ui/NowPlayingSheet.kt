@@ -1,7 +1,11 @@
 package com.auramusic.app.ui
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioManager
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -29,9 +33,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,6 +70,8 @@ import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeartBroken
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -90,8 +98,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -168,6 +176,7 @@ fun NowPlayingSheet(
     onDownload: () -> Unit,
     onUpgradeQuality: () -> Unit = {},
     onPlayQueueTrack: (Int) -> Unit = {},
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
     onMoreClick: () -> Unit = {},
     onSpeedChange: (Float) -> Unit = {},
     onSleepTimerSelect: (SleepTimerOption) -> Unit = {},
@@ -181,9 +190,9 @@ fun NowPlayingSheet(
     var showAudioOutputSheet by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
 
-    val hideVolumeBar by AuraSettingsDataStore.hideVolumeBar(context).collectAsState(initial = false)
-    val animatedCanvas by AuraSettingsDataStore.animatedCanvas(context).collectAsState(initial = true)
-    val showNerdStats by AuraSettingsDataStore.nerdStats(context).collectAsState(initial = false)
+    val hideVolumeBar by AuraSettingsDataStore.hideVolumeBar(context).collectAsStateWithLifecycle(initialValue = false)
+    val animatedCanvas by AuraSettingsDataStore.animatedCanvas(context).collectAsStateWithLifecycle(initialValue = true)
+    val showNerdStats by AuraSettingsDataStore.nerdStats(context).collectAsStateWithLifecycle(initialValue = false)
 
     val artworkPalette = rememberArtworkPalette(imageUrl = track.artworkUrl, dark = true)
     val hazeState = remember { HazeState() }
@@ -200,6 +209,30 @@ fun NowPlayingSheet(
         mutableFloatStateOf(
             (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8).toFloat() / maxVolume
         )
+    }
+
+    DisposableEffect(context, audioManager, maxVolume) {
+        val currentVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (currentVol != null) {
+            volumeLevel = (currentVol.toFloat() / maxVolume).coerceIn(0f, 1f)
+        }
+        val volumeReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
+                    val streamVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: return
+                    volumeLevel = (streamVol.toFloat() / maxVolume).coerceIn(0f, 1f)
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            volumeReceiver,
+            IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose {
+            runCatching { context.unregisterReceiver(volumeReceiver) }
+        }
     }
 
     LaunchedEffect(Unit) { sheetMotion.open() }
@@ -257,538 +290,367 @@ fun NowPlayingSheet(
                 )
         )
 
-        // 2. Full-bleed top hero artwork when in ARTWORK mode (matches BitChord screenshots 1 & 3)
-        if (panelMode == PlayerPanelMode.ARTWORK) {
-            val heroRequest = remember(track.artworkUrl, context) {
-                ImageRequest.Builder(context)
-                    .data(track.artworkUrl)
-                    .crossfade(280)
-                    .build()
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.54f)
-                    .align(Alignment.TopCenter)
-                    .graphicsLayer {
-                        val s = artworkScaleState.value
-                        scaleX = s
-                        scaleY = s
-                    }
-            ) {
-                AsyncImage(
-                    model = heroRequest,
-                    contentDescription = track.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (animatedCanvas) {
-                    AuraCanvasArtwork(
-                        canvasUrl = canvasUrl,
-                        isPlaying = isPlaying,
+        // 2. Responsive Layout (Portrait 1-column vs Landscape/Tablet 2-column)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isExpandedLayout = maxWidth >= 600.dp
+
+            // Full-bleed top hero artwork when in ARTWORK mode on portrait screens
+            if (!isExpandedLayout && panelMode == PlayerPanelMode.ARTWORK) {
+                val heroRequest = remember(track.artworkUrl, context) {
+                    ImageRequest.Builder(context)
+                        .data(track.artworkUrl)
+                        .crossfade(280)
+                        .build()
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.54f)
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer {
+                            val s = artworkScaleState.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                ) {
+                    AsyncImage(
+                        model = heroRequest,
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                }
-                // Seamless dissolve into the mesh backdrop
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.45f)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    artworkPalette.wash.copy(alpha = 0.85f),
-                                    artworkPalette.background.copy(alpha = 0.95f)
+                    if (animatedCanvas) {
+                        AuraCanvasArtwork(
+                            canvasUrl = canvasUrl,
+                            isPlaying = isPlaying,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    // Seamless dissolve into the mesh backdrop
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.45f)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        artworkPalette.wash.copy(alpha = 0.85f),
+                                        artworkPalette.background.copy(alpha = 0.95f)
+                                    )
                                 )
                             )
-                        )
-                )
+                    )
+                }
             }
-        }
 
-        // 3. Main Foreground Column
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Top Pill Handle (48dp accessible hit area)
-            Box(
+            // 3. Main Foreground Column
+            Column(
                 modifier = Modifier
-                    .clickable(onClick = onDismiss)
-                    .padding(horizontal = 24.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // Top Pill Handle (48dp accessible hit area)
                 Box(
                     modifier = Modifier
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.45f))
-                )
-            }
-
-            if (panelMode == PlayerPanelMode.ARTWORK) {
-                Text(
-                    text = "Playing from Queue",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f)
-                )
-                // Push controls to the lower half below the full-bleed hero
-                Spacer(Modifier.weight(1f))
-
-                // Centered "Best Part" frosted pill (Screenshot 1)
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                        .springPressScale(pressedScale = 0.93f) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSeekTo((durationMs * 0.35f).toLong())
-                        }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.45f))
+                    )
+                }
+
+                if (isExpandedLayout) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Best Part",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-            } else {
-                // Collapsed mini header for Lyrics & Queue (Screenshot 5)
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AuraArtwork(
-                        artworkUrl = track.artworkUrl,
-                        contentDescription = track.title,
-                        cornerRadius = 10.dp,
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    CircleIconButton(
-                        icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                        tint = if (track.isLiked) Color(0xFFF5C26B) else Color.White,
-                        contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleLike()
-                        }
-                    )
-                    CircleIconButton(
-                        icon = Icons.Rounded.MoreHoriz,
-                        tint = Color.White,
-                        contentDescription = "More options",
-                        onClick = { showPlayerOptionsMenu = true }
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // Lyrics or Queue middle panel
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    AnimatedContent(
-                        targetState = panelMode,
-                        transitionSpec = {
-                            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240)) +
-                                androidx.compose.animation.scaleIn(
-                                    initialScale = 0.94f,
-                                    animationSpec = androidx.compose.animation.core.spring(
-                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioLowBouncy,
-                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
-                                    )
-                                )) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))
-                        },
-                        label = "panelContent"
-                    ) { mode ->
-                        when (mode) {
-                            PlayerPanelMode.LYRICS -> {
-                                Box(Modifier.fillMaxSize()) {
-                                    NowPlayingLyricsHost(
-                                        lyrics = lyrics,
-                                        positionMsFlow = positionMsFlow,
-                                        onSeekTo = onSeekTo,
-                                        hazeState = hazeState,
+                        // Left Column: Artwork + Playing from Queue + Best Part
+                        Column(
+                            modifier = Modifier
+                                .weight(0.46f)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "Playing from Queue",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.78f)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            val heroRequest = remember(track.artworkUrl, context) {
+                                ImageRequest.Builder(context)
+                                    .data(track.artworkUrl)
+                                    .crossfade(280)
+                                    .build()
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.86f)
+                                    .aspectRatio(1f)
+                                    .graphicsLayer {
+                                        val s = artworkScaleState.value
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                    .clip(RoundedCornerShape(24.dp))
+                            ) {
+                                AsyncImage(
+                                    model = heroRequest,
+                                    contentDescription = track.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (animatedCanvas) {
+                                    AuraCanvasArtwork(
+                                        canvasUrl = canvasUrl,
+                                        isPlaying = isPlaying,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    // Floating Globe & Translate buttons (Screenshot 5)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        CircleIconButton(
-                                            icon = Icons.Rounded.Language,
-                                            tint = Color.White,
-                                            contentDescription = "Lyrics info",
-                                            onClick = onShowStatsForNerds
-                                        )
-                                        CircleIconButton(
-                                            icon = Icons.Rounded.Translate,
-                                            tint = Color.White,
-                                            contentDescription = "Translate lyrics",
-                                            onClick = onTranslateLyrics
-                                        )
-                                    }
                                 }
                             }
-                            PlayerPanelMode.QUEUE -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    item {
-                                        Text(
-                                            text = "Up Next (${queue.size})",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(vertical = 6.dp)
-                                        )
-                                    }
-                                    itemsIndexed(queue) { index, qTrack ->
-                                        TrackRow(
-                                            track = qTrack,
-                                            isPlaying = qTrack.id == track.id,
-                                            onClick = { onPlayQueueTrack(index) },
-                                            onMoreClick = {}
-                                        )
-                                    }
+                            Spacer(Modifier.height(12.dp))
+                            NowPlayingBestPartPill(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSeekTo((durationMs * 0.35f).toLong())
                                 }
+                            )
+                        }
+
+                        // Right Column: Lyrics/Queue (when active) + Controls
+                        Column(
+                            modifier = Modifier
+                                .weight(0.54f)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            if (panelMode != PlayerPanelMode.ARTWORK) {
+                                NowPlayingPanelHost(
+                                    panelMode = panelMode,
+                                    track = track,
+                                    queue = queue,
+                                    lyrics = lyrics,
+                                    positionMsFlow = positionMsFlow,
+                                    hazeState = hazeState,
+                                    onSeekTo = onSeekTo,
+                                    onShowStatsForNerds = onShowStatsForNerds,
+                                    onTranslateLyrics = onTranslateLyrics,
+                                    onPlayQueueTrack = onPlayQueueTrack,
+                                    onMoveQueueItem = { from, to ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onMoveQueueItem(from, to)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(10.dp))
                             }
-                            PlayerPanelMode.ARTWORK -> Unit
+                            NowPlayingControlsColumn(
+                                track = track,
+                                panelMode = panelMode,
+                                isPlaying = isPlaying,
+                                positionMsFlow = positionMsFlow,
+                                durationMs = durationMs,
+                                audioInfo = audioInfo,
+                                lyrics = lyrics,
+                                isUpgradingQuality = isUpgradingQuality,
+                                showNerdStats = showNerdStats,
+                                hideVolumeBar = hideVolumeBar,
+                                volumeLevel = volumeLevel,
+                                maxVolume = maxVolume,
+                                audioManager = audioManager,
+                                onVolumeChange = { level -> volumeLevel = level },
+                                onToggleLike = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleLike()
+                                },
+                                onShowOptions = { showPlayerOptionsMenu = true },
+                                onOpenLyrics = { panelMode = PlayerPanelMode.LYRICS },
+                                onShowStatsForNerds = onShowStatsForNerds,
+                                onSeekTo = onSeekTo,
+                                onSkipPrevious = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSkipPrevious()
+                                },
+                                onTogglePlayPause = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTogglePlayPause()
+                                },
+                                onSkipNext = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSkipNext()
+                                },
+                                onToggleLyricsPanel = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    panelMode = if (panelMode == PlayerPanelMode.LYRICS) PlayerPanelMode.ARTWORK else PlayerPanelMode.LYRICS
+                                },
+                                onShowAudioOutput = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showAudioOutputSheet = true
+                                },
+                                onToggleQueuePanel = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    panelMode = if (panelMode == PlayerPanelMode.QUEUE) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
+                                }
+                            )
                         }
                     }
-                }
-            }
-
-            // Title + Star + (...) row in ARTWORK mode (Screenshot 1)
-            if (panelMode == PlayerPanelMode.ARTWORK) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                } else {
+                    if (panelMode == PlayerPanelMode.ARTWORK) {
                         Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee()
+                            text = "Playing from Queue",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f)
                         )
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        // Push controls to the lower half below the full-bleed hero
+                        Spacer(Modifier.weight(1f))
+
+                        NowPlayingBestPartPill(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSeekTo((durationMs * 0.35f).toLong())
+                            }
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    } else {
+                        // Collapsed mini header for Lyrics & Queue (Screenshot 5)
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AuraArtwork(
+                                artworkUrl = track.artworkUrl,
+                                contentDescription = track.title,
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            CircleIconButton(
+                                icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                tint = if (track.isLiked) AuraTheme.colors.losslessGold else Color.White,
+                                contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleLike()
+                                }
+                            )
+                            CircleIconButton(
+                                icon = Icons.Rounded.MoreHoriz,
+                                tint = Color.White,
+                                contentDescription = "More options",
+                                onClick = { showPlayerOptionsMenu = true }
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        NowPlayingPanelHost(
+                            panelMode = panelMode,
+                            track = track,
+                            queue = queue,
+                            lyrics = lyrics,
+                            positionMsFlow = positionMsFlow,
+                            hazeState = hazeState,
+                            onSeekTo = onSeekTo,
+                            onShowStatsForNerds = onShowStatsForNerds,
+                            onTranslateLyrics = onTranslateLyrics,
+                            onPlayQueueTrack = onPlayQueueTrack,
+                            onMoveQueueItem = { from, to ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onMoveQueueItem(from, to)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    CircleIconButton(
-                        icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                        tint = if (track.isLiked) Color(0xFFF5C26B) else Color.White,
-                        contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
-                        onClick = {
+
+                    NowPlayingControlsColumn(
+                        track = track,
+                        panelMode = panelMode,
+                        isPlaying = isPlaying,
+                        positionMsFlow = positionMsFlow,
+                        durationMs = durationMs,
+                        audioInfo = audioInfo,
+                        lyrics = lyrics,
+                        isUpgradingQuality = isUpgradingQuality,
+                        showNerdStats = showNerdStats,
+                        hideVolumeBar = hideVolumeBar,
+                        volumeLevel = volumeLevel,
+                        maxVolume = maxVolume,
+                        audioManager = audioManager,
+                        onVolumeChange = { level -> volumeLevel = level },
+                        onToggleLike = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleLike()
-                        }
-                    )
-                    CircleIconButton(
-                        icon = Icons.Rounded.MoreHoriz,
-                        tint = Color.White,
-                        contentDescription = "More options",
-                        onClick = { showPlayerOptionsMenu = true }
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-
-            // 1-line Word-Synced Lyrics preview above scrubber (ARTWORK mode) or provider attribution (LYRICS mode)
-            if (panelMode == PlayerPanelMode.LYRICS && lyrics != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onShowStatsForNerds() },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Lyrics by ${lyrics.provider}" + if (lyrics.isWordSynced) " • Word-Synced" else "",
-                        style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
-                        color = Color.White.copy(alpha = 0.75f)
-                    )
-                }
-            } else {
-                NowPlayingLyricsPreviewHost(
-                    lyrics = lyrics,
-                    positionMsFlow = positionMsFlow,
-                    onClick = { panelMode = PlayerPanelMode.LYRICS },
-                    textColor = Color.White
-                )
-            }
-
-            if (showNerdStats) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${audioInfo.codec} • ${audioInfo.sampleRateHz / 1000.0} kHz • ${audioInfo.bitDepth}-bit • ${audioInfo.bitrateKbps} kbps",
-                    style = AuraTheme.typographyTokens.TabularTimestamp,
-                    color = Color(0xFFF5C26B).copy(alpha = 0.85f),
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Thin BitChord Scrubber + Remaining Time (-3:24) + FLAC/Lossless badge below scrubber (only after upgrading)
-            NowPlayingScrubberSection(
-                positionMsFlow = positionMsFlow,
-                durationMs = durationMs,
-                audioInfo = audioInfo,
-                isUpgradingQuality = isUpgradingQuality,
-                onSeekTo = onSeekTo
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            // Transport Row: FastRewind · Play/Pause · FastForward (Apple spring response + morph)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .springPressScale(pressedScale = 0.86f) {
+                        },
+                        onShowOptions = { showPlayerOptionsMenu = true },
+                        onOpenLyrics = { panelMode = PlayerPanelMode.LYRICS },
+                        onShowStatsForNerds = onShowStatsForNerds,
+                        onSeekTo = onSeekTo,
+                        onSkipPrevious = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSkipPrevious()
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FastRewind,
-                        contentDescription = "Previous",
-                        tint = Color.White,
-                        modifier = Modifier.size(38.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(68.dp)
-                        .clip(CircleShape)
-                        .springPressScale(pressedScale = 0.86f) {
+                        onTogglePlayPause = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onTogglePlayPause()
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    AnimatedContent(
-                        targetState = isPlaying,
-                        transitionSpec = {
-                            (scaleIn(initialScale = 0.76f, animationSpec = spring(stiffness = Spring.StiffnessMedium)) + fadeIn(tween(120))) togetherWith
-                                (scaleOut(targetScale = 0.76f, animationSpec = tween(100)) + fadeOut(tween(100)))
-                        },
-                        label = "PlayPauseMorph"
-                    ) { playing ->
-                        Icon(
-                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playing) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(48.dp)
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .springPressScale(pressedScale = 0.86f) {
+                        onSkipNext = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSkipNext()
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FastForward,
-                        contentDescription = "Next",
-                        tint = Color.White,
-                        modifier = Modifier.size(38.dp)
-                    )
-                }
-            }
-
-            // Sleek Apple-style Thin Volume Scrubber
-            if (!hideVolumeBar) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
-                        contentDescription = "Decrease volume",
-                        tint = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    ElasticScrubber(
-                        value = volumeLevel.coerceIn(0f, 1f),
-                        onValueChange = { level ->
-                            volumeLevel = level
-                            val targetVol = (level * maxVolume).toInt().coerceIn(0, maxVolume)
-                            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
-                        },
-                        activeColor = Color.White.copy(alpha = 0.92f),
-                        trackColor = Color.White.copy(alpha = 0.24f),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = "Increase volume",
-                        tint = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            // Bottom 3-Icon Bar: Lyrics · Audio Output · Queue (48dp touch targets + animated state)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val lyricsActive = panelMode == PlayerPanelMode.LYRICS
-                val lyricsBg by animateColorAsState(
-                    targetValue = if (lyricsActive) Color.White else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "LyricsTabBg"
-                )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .springPressScale(pressedScale = 0.88f) {
+                        onToggleLyricsPanel = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            panelMode = if (lyricsActive) PlayerPanelMode.ARTWORK else PlayerPanelMode.LYRICS
+                            panelMode = if (panelMode == PlayerPanelMode.LYRICS) PlayerPanelMode.ARTWORK else PlayerPanelMode.LYRICS
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(lyricsBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = "Lyrics",
-                            tint = if (lyricsActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .springPressScale(pressedScale = 0.88f) {
+                        onShowAudioOutput = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showAudioOutputSheet = true
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Podcasts,
-                        contentDescription = "Audio Output",
-                        tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(24.dp)
+                        onToggleQueuePanel = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            panelMode = if (panelMode == PlayerPanelMode.QUEUE) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
+                        }
                     )
                 }
-
-                val queueActive = panelMode == PlayerPanelMode.QUEUE
-                val queueBg by animateColorAsState(
-                    targetValue = if (queueActive) Color.White else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "QueueTabBg"
-                )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .springPressScale(pressedScale = 0.88f) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            panelMode = if (queueActive) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(queueBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "Queue",
-                            tint = if (queueActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
             }
-
-            Text(
-                text = audioInfo.outputDeviceName,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
         }
 
         // 4. BitChord Frosted Glass Options Menu Overlay (Screenshot 2)
@@ -915,8 +777,8 @@ fun NowPlayingSheet(
         if (showAudioOutputSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showAudioOutputSheet = false },
-                containerColor = Color(0xFF1D1824),
-                contentColor = Color.White,
+                containerColor = AuraTheme.colors.surfaceCardElevated,
+                contentColor = AuraTheme.colors.textPrimary,
             ) {
                 Column(
                     modifier = Modifier
@@ -931,43 +793,43 @@ fun NowPlayingSheet(
                     )
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color.White.copy(alpha = 0.1f),
+                        color = AuraTheme.colors.textPrimary.copy(alpha = 0.1f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Smartphone, contentDescription = null, tint = Color.White)
+                            Icon(Icons.Rounded.Smartphone, contentDescription = null, tint = AuraTheme.colors.textPrimary)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(audioInfo.outputDeviceName, fontWeight = FontWeight.SemiBold)
-                                Text("Playing here", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+                                Text("Playing here", style = MaterialTheme.typography.bodySmall, color = AuraTheme.colors.textSecondary)
                             }
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = AuraTheme.colors.accent)
                         }
                     }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color.White.copy(alpha = 0.08f),
+                        color = AuraTheme.colors.textPrimary.copy(alpha = 0.08f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Cast, contentDescription = null, tint = Color.White)
+                            Icon(Icons.Rounded.Cast, contentDescription = null, tint = AuraTheme.colors.textPrimary)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Cast", fontWeight = FontWeight.SemiBold)
-                                Text("Chromecast and Google Cast speakers", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+                                Text("Chromecast and Google Cast speakers", style = MaterialTheme.typography.bodySmall, color = AuraTheme.colors.textSecondary)
                             }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f))
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = AuraTheme.colors.textSecondary)
                         }
                     }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color.White.copy(alpha = 0.08f),
+                        color = AuraTheme.colors.textPrimary.copy(alpha = 0.08f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -979,17 +841,17 @@ fun NowPlayingSheet(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White)
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = AuraTheme.colors.textPrimary)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Audio Pipeline", fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "${audioInfo.bitDepth}-bit ${audioInfo.codec} • ${audioInfo.sampleRateHz / 1000.0} kHz",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.65f)
+                                    color = AuraTheme.colors.textSecondary
                                 )
                             }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f))
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = AuraTheme.colors.textSecondary)
                         }
                     }
                     Spacer(Modifier.height(16.dp))
@@ -1000,8 +862,8 @@ fun NowPlayingSheet(
         if (showSleepDialog) {
             ModalBottomSheet(
                 onDismissRequest = { showSleepDialog = false },
-                containerColor = Color(0xFF1D1824),
-                contentColor = Color.White,
+                containerColor = AuraTheme.colors.surfaceCardElevated,
+                contentColor = AuraTheme.colors.textPrimary,
             ) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Text("Sleep timer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -1018,12 +880,466 @@ fun NowPlayingSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(opt.label, modifier = Modifier.weight(1f))
-                            if (opt == sleepTimerOption) Icon(Icons.Rounded.Check, contentDescription = null)
+                            if (opt == sleepTimerOption) Icon(Icons.Rounded.Check, contentDescription = null, tint = AuraTheme.colors.accent)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NowPlayingBestPartPill(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+            .springPressScale(pressedScale = 0.93f, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "Best Part",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingPanelHost(
+    panelMode: PlayerPanelMode,
+    track: Track,
+    queue: List<Track>,
+    lyrics: LyricsResult?,
+    positionMsFlow: StateFlow<Long>,
+    hazeState: HazeState,
+    onSeekTo: (Long) -> Unit,
+    onShowStatsForNerds: () -> Unit,
+    onTranslateLyrics: () -> Unit,
+    onPlayQueueTrack: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        AnimatedContent(
+            targetState = panelMode,
+            transitionSpec = {
+                (fadeIn(tween(240)) +
+                    scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )) togetherWith fadeOut(tween(180))
+            },
+            label = "panelContent"
+        ) { mode ->
+            when (mode) {
+                PlayerPanelMode.LYRICS -> {
+                    Box(Modifier.fillMaxSize()) {
+                        NowPlayingLyricsHost(
+                            lyrics = lyrics,
+                            positionMsFlow = positionMsFlow,
+                            onSeekTo = onSeekTo,
+                            hazeState = hazeState,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            CircleIconButton(
+                                icon = Icons.Rounded.Language,
+                                tint = Color.White,
+                                contentDescription = "Lyrics info",
+                                onClick = onShowStatsForNerds
+                            )
+                            CircleIconButton(
+                                icon = Icons.Rounded.Translate,
+                                tint = Color.White,
+                                contentDescription = "Translate lyrics",
+                                onClick = onTranslateLyrics
+                            )
+                        }
+                    }
+                }
+                PlayerPanelMode.QUEUE -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            Text(
+                                text = "Up Next (${queue.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                        }
+                        itemsIndexed(
+                            items = queue,
+                            key = { index, qTrack -> "${qTrack.id}_$index" }
+                        ) { index, qTrack ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                TrackRow(
+                                    track = qTrack,
+                                    isPlaying = qTrack.id == track.id,
+                                    onClick = { onPlayQueueTrack(index) },
+                                    onMoreClick = {},
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    IconButton(
+                                        onClick = { onMoveQueueItem(index, index - 1) },
+                                        enabled = index > 0,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                                            contentDescription = "Move up",
+                                            tint = if (index > 0) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.25f),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onMoveQueueItem(index, index + 1) },
+                                        enabled = index < queue.lastIndex,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = "Move down",
+                                            tint = if (index < queue.lastIndex) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.25f),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                PlayerPanelMode.ARTWORK -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingControlsColumn(
+    track: Track,
+    panelMode: PlayerPanelMode,
+    isPlaying: Boolean,
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    audioInfo: PlaybackAudioInfo,
+    lyrics: LyricsResult?,
+    isUpgradingQuality: Boolean,
+    showNerdStats: Boolean,
+    hideVolumeBar: Boolean,
+    volumeLevel: Float,
+    maxVolume: Int,
+    audioManager: AudioManager?,
+    onVolumeChange: (Float) -> Unit,
+    onToggleLike: () -> Unit,
+    onShowOptions: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onShowStatsForNerds: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onSkipPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onToggleLyricsPanel: () -> Unit,
+    onShowAudioOutput: () -> Unit,
+    onToggleQueuePanel: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (panelMode == PlayerPanelMode.ARTWORK) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.basicMarquee()
+                    )
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                CircleIconButton(
+                    icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    tint = if (track.isLiked) AuraTheme.colors.losslessGold else Color.White,
+                    contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
+                    onClick = onToggleLike
+                )
+                CircleIconButton(
+                    icon = Icons.Rounded.MoreHoriz,
+                    tint = Color.White,
+                    contentDescription = "More options",
+                    onClick = onShowOptions
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        if (panelMode == PlayerPanelMode.LYRICS && lyrics != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onShowStatsForNerds),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Lyrics by ${lyrics.provider}" + if (lyrics.isWordSynced) " • Word-Synced" else "",
+                    style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
+                    color = Color.White.copy(alpha = 0.75f)
+                )
+            }
+        } else {
+            NowPlayingLyricsPreviewHost(
+                lyrics = lyrics,
+                positionMsFlow = positionMsFlow,
+                onClick = onOpenLyrics,
+                textColor = Color.White
+            )
+        }
+
+        if (showNerdStats) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${audioInfo.codec} • ${audioInfo.sampleRateHz / 1000.0} kHz • ${audioInfo.bitDepth}-bit • ${audioInfo.bitrateKbps} kbps",
+                style = AuraTheme.typographyTokens.TabularTimestamp,
+                color = AuraTheme.colors.losslessGold.copy(alpha = 0.85f),
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        NowPlayingScrubberSection(
+            positionMsFlow = positionMsFlow,
+            durationMs = durationMs,
+            audioInfo = audioInfo,
+            isUpgradingQuality = isUpgradingQuality,
+            onSeekTo = onSeekTo
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .springPressScale(pressedScale = 0.86f, onClick = onSkipPrevious),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FastRewind,
+                    contentDescription = "Previous",
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .springPressScale(pressedScale = 0.86f, onClick = onTogglePlayPause),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = isPlaying,
+                    transitionSpec = {
+                        (scaleIn(initialScale = 0.76f, animationSpec = spring(stiffness = Spring.StiffnessMedium)) + fadeIn(tween(120))) togetherWith
+                            (scaleOut(targetScale = 0.76f, animationSpec = tween(100)) + fadeOut(tween(100)))
+                    },
+                    label = "PlayPauseMorph"
+                ) { playing ->
+                    Icon(
+                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playing) "Pause" else "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .springPressScale(pressedScale = 0.86f, onClick = onSkipNext),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FastForward,
+                    contentDescription = "Next",
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+        }
+
+        if (!hideVolumeBar) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
+                    contentDescription = "Decrease volume",
+                    tint = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.size(18.dp)
+                )
+                ElasticScrubber(
+                    value = volumeLevel.coerceIn(0f, 1f),
+                    onValueChange = { level ->
+                        onVolumeChange(level)
+                        val targetVol = (level * maxVolume).toInt().coerceIn(0, maxVolume)
+                        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
+                    },
+                    activeColor = Color.White.copy(alpha = 0.92f),
+                    trackColor = Color.White.copy(alpha = 0.24f),
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = "Increase volume",
+                    tint = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val lyricsActive = panelMode == PlayerPanelMode.LYRICS
+            val lyricsBg by animateColorAsState(
+                targetValue = if (lyricsActive) Color.White else Color.Transparent,
+                animationSpec = tween(180),
+                label = "LyricsTabBg"
+            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .springPressScale(pressedScale = 0.88f, onClick = onToggleLyricsPanel),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(lyricsBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = "Lyrics",
+                        tint = if (lyricsActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .springPressScale(pressedScale = 0.88f, onClick = onShowAudioOutput),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Podcasts,
+                    contentDescription = "Audio Output",
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            val queueActive = panelMode == PlayerPanelMode.QUEUE
+            val queueBg by animateColorAsState(
+                targetValue = if (queueActive) Color.White else Color.Transparent,
+                animationSpec = tween(180),
+                label = "QueueTabBg"
+            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .springPressScale(pressedScale = 0.88f, onClick = onToggleQueuePanel),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(queueBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Queue",
+                        tint = if (queueActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = audioInfo.outputDeviceName,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
     }
 }
 

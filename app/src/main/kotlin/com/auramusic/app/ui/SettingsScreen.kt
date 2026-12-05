@@ -66,14 +66,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -101,16 +103,53 @@ import com.auramusic.core.ui.components.SettingsPageTitle
 import com.auramusic.core.ui.components.SettingsRow
 import com.auramusic.core.ui.components.SettingsSearch
 import com.auramusic.core.ui.components.SettingsSubRow
+import com.auramusic.core.ui.theme.AuraTheme
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val SettingsCardBg = Color(0x36240808)
-private val SettingsCardBorder = Color(0x2BF5C26B)
-private val SettingsHeaderColor = Color(0xFFE88B44)
-private val SettingsTitleColor = Color(0xFFFFF2DE)
-private val SettingsSubtitleColor = Color(0xFFBFA88A)
-private val SettingsAccentGold = Color(0xFFF5C26B)
+private val SettingsCardBg: Color
+    @Composable get() = AuraTheme.colors.surfaceCard
+private val SettingsCardBorder: Color
+    @Composable get() = AuraTheme.colors.dividerSubtle
+private val SettingsHeaderColor: Color
+    @Composable get() = AuraTheme.colors.accent
+private val SettingsTitleColor: Color
+    @Composable get() = AuraTheme.colors.textPrimary
+private val SettingsSubtitleColor: Color
+    @Composable get() = AuraTheme.colors.textSecondary
+private val SettingsAccentGold: Color
+    @Composable get() = AuraTheme.colors.losslessGold
 private val SettingsCardShape = RoundedCornerShape(22.dp)
+
+@Immutable
+private data class SettingsDataState(
+    val dolbyAtmos: Boolean = false,
+    val outputPcmIndex: Int = 0,
+    val preferUsbDac: Boolean = false,
+    val smartFade: Boolean = false,
+    val hideVolumeBar: Boolean = false,
+    val stopOnTaskRemoved: Boolean = false,
+    val liquidGlass: Boolean = true,
+    val fullBleed: Boolean = true,
+    val glassBlurRadius: Float = 12f,
+    val glassLensHeight: Float = 0.5f,
+    val glassLensAmount: Float = 0.5f,
+    val glassOpacity: Float = 0.34f,
+    val glassChromatic: Boolean = true,
+    val glassDepth: Boolean = true,
+    val glassPlayer: Boolean = true,
+    val glassMiniPlayer: Boolean = true,
+    val glassNavBar: Boolean = true,
+    val animatedCanvas: Boolean = true,
+    val canvasOverCellular: Boolean = false,
+    val reduceAnim: Boolean = false,
+    val syncedLyrics: Boolean = true,
+    val wifiOnlyDownloads: Boolean = true,
+    val syncPlaylists: Boolean = false,
+    val downloadLiked: Boolean = false,
+    val showNerdStats: Boolean = false
+)
 
 @Composable
 fun SettingsScreen(
@@ -149,32 +188,94 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // DataStore-backed preferences
-    val dolbyAtmos by AuraSettingsDataStore.dolbyAtmos(context).collectAsState(initial = false)
-    val outputPcmIndex by AuraSettingsDataStore.outputPcm(context).collectAsState(initial = 0)
-    val preferUsbDac by AuraSettingsDataStore.preferUsbDac(context).collectAsState(initial = false)
-    val smartFade by AuraSettingsDataStore.smartFade(context).collectAsState(initial = false)
-    val hideVolumeBar by AuraSettingsDataStore.hideVolumeBar(context).collectAsState(initial = false)
-    val stopOnTaskRemoved by AuraSettingsDataStore.stopTaskRemoved(context).collectAsState(initial = false)
-    val liquidGlass by AuraSettingsDataStore.liquidGlass(context).collectAsState(initial = true)
-    val fullBleed by AuraSettingsDataStore.fullBleed(context).collectAsState(initial = true)
-    val glassBlurRadius by AuraSettingsDataStore.glassBlurRadius(context).collectAsState(initial = 12f)
-    val glassLensHeight by AuraSettingsDataStore.glassLensHeight(context).collectAsState(initial = 0.5f)
-    val glassLensAmount by AuraSettingsDataStore.glassLensAmount(context).collectAsState(initial = 0.5f)
-    val glassOpacity by AuraSettingsDataStore.glassOpacity(context).collectAsState(initial = 0.34f)
-    val glassChromatic by AuraSettingsDataStore.glassChromatic(context).collectAsState(initial = true)
-    val glassDepth by AuraSettingsDataStore.glassDepth(context).collectAsState(initial = true)
-    val glassPlayer by AuraSettingsDataStore.glassPlayer(context).collectAsState(initial = true)
-    val glassMiniPlayer by AuraSettingsDataStore.glassMiniPlayer(context).collectAsState(initial = true)
-    val glassNavBar by AuraSettingsDataStore.glassNavBar(context).collectAsState(initial = true)
-    val animatedCanvas by AuraSettingsDataStore.animatedCanvas(context).collectAsState(initial = true)
-    val canvasOverCellular by AuraSettingsDataStore.canvasCellular(context).collectAsState(initial = false)
-    val reduceAnim by AuraSettingsDataStore.reduceAnim(context).collectAsState(initial = false)
-    val syncedLyrics by AuraSettingsDataStore.syncedLyrics(context).collectAsState(initial = true)
-    val wifiOnlyDownloads by AuraSettingsDataStore.wifiOnlyDownloads(context).collectAsState(initial = true)
-    val syncPlaylists by AuraSettingsDataStore.syncPlaylists(context).collectAsState(initial = false)
-    val downloadLiked by AuraSettingsDataStore.downloadLiked(context).collectAsState(initial = false)
-    val showNerdStats by AuraSettingsDataStore.nerdStats(context).collectAsState(initial = false)
+    // DataStore-backed preferences (consolidated into a single lifecycle-aware collection)
+    val prefsFlow = remember(context) {
+        combine<Any?, SettingsDataState>(
+            listOf(
+                AuraSettingsDataStore.dolbyAtmos(context),
+                AuraSettingsDataStore.outputPcm(context),
+                AuraSettingsDataStore.preferUsbDac(context),
+                AuraSettingsDataStore.smartFade(context),
+                AuraSettingsDataStore.hideVolumeBar(context),
+                AuraSettingsDataStore.stopTaskRemoved(context),
+                AuraSettingsDataStore.liquidGlass(context),
+                AuraSettingsDataStore.fullBleed(context),
+                AuraSettingsDataStore.glassBlurRadius(context),
+                AuraSettingsDataStore.glassLensHeight(context),
+                AuraSettingsDataStore.glassLensAmount(context),
+                AuraSettingsDataStore.glassOpacity(context),
+                AuraSettingsDataStore.glassChromatic(context),
+                AuraSettingsDataStore.glassDepth(context),
+                AuraSettingsDataStore.glassPlayer(context),
+                AuraSettingsDataStore.glassMiniPlayer(context),
+                AuraSettingsDataStore.glassNavBar(context),
+                AuraSettingsDataStore.animatedCanvas(context),
+                AuraSettingsDataStore.canvasCellular(context),
+                AuraSettingsDataStore.reduceAnim(context),
+                AuraSettingsDataStore.syncedLyrics(context),
+                AuraSettingsDataStore.wifiOnlyDownloads(context),
+                AuraSettingsDataStore.syncPlaylists(context),
+                AuraSettingsDataStore.downloadLiked(context),
+                AuraSettingsDataStore.nerdStats(context)
+            )
+        ) { values ->
+            SettingsDataState(
+                dolbyAtmos = values[0] as Boolean,
+                outputPcmIndex = values[1] as Int,
+                preferUsbDac = values[2] as Boolean,
+                smartFade = values[3] as Boolean,
+                hideVolumeBar = values[4] as Boolean,
+                stopOnTaskRemoved = values[5] as Boolean,
+                liquidGlass = values[6] as Boolean,
+                fullBleed = values[7] as Boolean,
+                glassBlurRadius = values[8] as Float,
+                glassLensHeight = values[9] as Float,
+                glassLensAmount = values[10] as Float,
+                glassOpacity = values[11] as Float,
+                glassChromatic = values[12] as Boolean,
+                glassDepth = values[13] as Boolean,
+                glassPlayer = values[14] as Boolean,
+                glassMiniPlayer = values[15] as Boolean,
+                glassNavBar = values[16] as Boolean,
+                animatedCanvas = values[17] as Boolean,
+                canvasOverCellular = values[18] as Boolean,
+                reduceAnim = values[19] as Boolean,
+                syncedLyrics = values[20] as Boolean,
+                wifiOnlyDownloads = values[21] as Boolean,
+                syncPlaylists = values[22] as Boolean,
+                downloadLiked = values[23] as Boolean,
+                showNerdStats = values[24] as Boolean
+            )
+        }
+    }
+    val prefs by prefsFlow.collectAsStateWithLifecycle(initialValue = SettingsDataState())
+    val (
+        dolbyAtmos,
+        outputPcmIndex,
+        preferUsbDac,
+        smartFade,
+        hideVolumeBar,
+        stopOnTaskRemoved,
+        liquidGlass,
+        fullBleed,
+        glassBlurRadius,
+        glassLensHeight,
+        glassLensAmount,
+        glassOpacity,
+        glassChromatic,
+        glassDepth,
+        glassPlayer,
+        glassMiniPlayer,
+        glassNavBar,
+        animatedCanvas,
+        canvasOverCellular,
+        reduceAnim,
+        syncedLyrics,
+        wifiOnlyDownloads,
+        syncPlaylists,
+        downloadLiked,
+        showNerdStats
+    ) = prefs
 
     var showGoogleDialog by remember { mutableStateOf(false) }
     var showAddAddonDialog by remember { mutableStateOf(false) }
