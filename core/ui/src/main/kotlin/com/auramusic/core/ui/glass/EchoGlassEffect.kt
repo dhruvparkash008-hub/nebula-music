@@ -4,13 +4,17 @@ import android.os.Build
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.auramusic.core.ui.backdrop.Backdrop
+import com.auramusic.core.ui.backdrop.BackdropEffectScope
 import com.auramusic.core.ui.backdrop.drawBackdrop
 import com.auramusic.core.ui.backdrop.effects.blur
 import com.auramusic.core.ui.backdrop.effects.colorControls
@@ -45,7 +49,7 @@ val LocalEchoGlassSettings = staticCompositionLocalOf { EchoGlassSettingsState()
 val LocalAppBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 private const val LENS_MAX_DP = 44f
-private const val MIN_GLASS_RESOLUTION_SCALE = 0.33f
+private const val MIN_GLASS_RESOLUTION_SCALE = 0.25f
 private const val FULL_QUALITY_BLUR_DP = 8f
 
 private fun echoGlassResolutionScale(blurRadiusDp: Float): Float {
@@ -78,58 +82,94 @@ fun Modifier.echoLiquidGlass(
     val resolvedTint = tintColor ?: auraColors.glassFill
     val resolvedOpacity = surfaceOpacity ?: echoGlass.surfaceOpacity.coerceIn(0.05f, 0.75f)
 
-    // When Liquid Glass is turned OFF, switch cleanly to normal frosted blur (no lens refraction shader)
-    if (!echoGlass.globalEnabled) {
-        return drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
+    // Memoize all lambdas passed to drawBackdrop so DrawBackdropElement.equals() succeeds
+    // and updateEffects() does not rebuild RuntimeShader / BlurEffect on unrelated recompositions.
+    val shapeLambda = remember<() -> Shape>(
+        shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
+        echoGlass.globalEnabled, echoGlass.depthEffect, echoGlass.chromaticAberration
+    ) {
+        { shape }
+    }
+
+    val effectsLambda = remember<BackdropEffectScope.() -> Unit>(
+        shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
+        echoGlass.globalEnabled, echoGlass.depthEffect, echoGlass.chromaticAberration
+    ) {
+        if (!echoGlass.globalEnabled) {
+            // When Liquid Glass is turned OFF, keep a clean frosted blur without lens refraction.
+            {
                 if (blurPx > 0f) blur(blurPx)
-            },
-            highlight = null,
-            shadow = null,
-            onDrawSurface = {
-                if (resolvedOpacity > 0f) {
-                    drawRect(color = resolvedTint.copy(alpha = resolvedOpacity.coerceAtLeast(0.45f)), size = size)
+            }
+        } else {
+            {
+                colorControls(saturation = 1.45f)
+                if (blurPx > 0f) {
+                    blur(blurPx)
                 }
-            },
-            backdropScale = resolutionScale
-        )
+                if (applyEdgeEffects &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    size.isSpecified &&
+                    size.width > 0f &&
+                    size.height > 0f &&
+                    (lensHeightPx > 0f || lensAmountPx > 0f)
+                ) {
+                    lens(
+                        refractionHeight = lensHeightPx,
+                        refractionAmount = lensAmountPx,
+                        depthEffect = echoGlass.depthEffect,
+                        chromaticAberration = echoGlass.chromaticAberration && mat.chromaticAberration > 0.01f
+                    )
+                }
+            }
+        }
+    }
+
+    val highlightLambda = remember<(() -> Highlight?)?>(
+        shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
+        echoGlass.globalEnabled, echoGlass.depthEffect, echoGlass.chromaticAberration
+    ) {
+        if (echoGlass.globalEnabled && applyEdgeEffects) ({ Highlight.Default }) else null
+    }
+
+    val shadowLambda = remember<(() -> Shadow?)?>(
+        shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
+        echoGlass.globalEnabled, echoGlass.depthEffect, echoGlass.chromaticAberration
+    ) {
+        if (echoGlass.globalEnabled && applyEdgeEffects) ({ Shadow.Default }) else null
+    }
+
+    val onDrawSurfaceLambda = remember<DrawScope.() -> Unit>(
+        shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
+        echoGlass.globalEnabled, echoGlass.depthEffect, echoGlass.chromaticAberration
+    ) {
+        if (!echoGlass.globalEnabled) {
+            {
+                if (resolvedOpacity > 0f) {
+                    drawRect(
+                        color = resolvedTint.copy(alpha = resolvedOpacity.coerceAtLeast(0.45f)),
+                        size = size
+                    )
+                }
+            }
+        } else {
+            {
+                if (resolvedOpacity > 0f) {
+                    drawRect(
+                        color = resolvedTint.copy(alpha = resolvedOpacity),
+                        size = size
+                    )
+                }
+            }
+        }
     }
 
     return drawBackdrop(
         backdrop = backdrop,
-        shape = { shape },
-        effects = {
-            colorControls(saturation = 1.45f)
-            if (blurPx > 0f) {
-                blur(blurPx)
-            }
-            if (applyEdgeEffects &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                size.isSpecified &&
-                size.width > 0f &&
-                size.height > 0f &&
-                (lensHeightPx > 0f || lensAmountPx > 0f)
-            ) {
-                lens(
-                    refractionHeight = lensHeightPx,
-                    refractionAmount = lensAmountPx,
-                    depthEffect = echoGlass.depthEffect,
-                    chromaticAberration = echoGlass.chromaticAberration && mat.chromaticAberration > 0.01f
-                )
-            }
-        },
-        highlight = if (applyEdgeEffects) ({ Highlight.Default }) else null,
-        shadow = if (applyEdgeEffects) ({ Shadow.Default }) else null,
-        onDrawSurface = {
-            if (resolvedOpacity > 0f) {
-                drawRect(
-                    color = resolvedTint.copy(alpha = resolvedOpacity),
-                    size = size
-                )
-            }
-        },
+        shape = shapeLambda,
+        effects = effectsLambda,
+        highlight = highlightLambda,
+        shadow = shadowLambda,
+        onDrawSurface = onDrawSurfaceLambda,
         backdropScale = resolutionScale
     )
 }

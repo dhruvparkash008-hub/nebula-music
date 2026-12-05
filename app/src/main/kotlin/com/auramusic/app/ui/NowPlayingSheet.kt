@@ -2,6 +2,16 @@ package com.auramusic.app.ui
 
 import android.content.Context
 import android.media.AudioManager
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import com.auramusic.core.ui.motion.springPressScale
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -138,7 +148,7 @@ fun NowPlayingSheet(
     queue: List<Track> = emptyList(),
     canvasUrl: String? = null,
     isPlaying: Boolean,
-    positionMs: Long,
+    positionMsFlow: StateFlow<Long>,
     durationMs: Long,
     audioInfo: PlaybackAudioInfo,
     lyrics: LyricsResult?,
@@ -167,7 +177,7 @@ fun NowPlayingSheet(
 ) {
     val context = LocalContext.current
     var panelMode by remember { mutableStateOf(PlayerPanelMode.ARTWORK) }
-    var showBitChordOptionsMenu by remember { mutableStateOf(false) }
+    var showPlayerOptionsMenu by remember { mutableStateOf(false) }
     var showAudioOutputSheet by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
 
@@ -194,15 +204,17 @@ fun NowPlayingSheet(
 
     LaunchedEffect(Unit) { sheetMotion.open() }
 
-    val artworkScale by animateFloatAsState(
+    val artworkScaleState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.94f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "artworkScale"
     )
+    val haptics = LocalHapticFeedback.current
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { sheetMotion.fullHeightPx = it.height.toFloat().coerceAtLeast(800f) }
             .graphicsLayer { translationY = if (sheetMotion.holding) sheetMotion.held else 0f }
             .pointerInput(Unit) {
                 val velocityTracker = VelocityTracker()
@@ -224,22 +236,13 @@ fun NowPlayingSheet(
                 )
             }
     ) {
-        // 1. Nebula ShaderGradient + dynamic artwork mesh backdrop (haze source)
-        Box(
+        // 1. Dynamic artwork mesh backdrop (lightweight GPU haze source)
+        MeshGradientBackground(
+            artworkUrl = track.artworkUrl,
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(state = hazeState)
-        ) {
-            ShaderGradientPaisleyBackdrop(
-                modifier = Modifier.fillMaxSize()
-            )
-            MeshGradientBackground(
-                artworkUrl = track.artworkUrl,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 0.58f }
-            )
-        }
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -256,18 +259,25 @@ fun NowPlayingSheet(
 
         // 2. Full-bleed top hero artwork when in ARTWORK mode (matches BitChord screenshots 1 & 3)
         if (panelMode == PlayerPanelMode.ARTWORK) {
+            val heroRequest = remember(track.artworkUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(track.artworkUrl)
+                    .crossfade(280)
+                    .build()
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.54f)
                     .align(Alignment.TopCenter)
                     .graphicsLayer {
-                        scaleX = artworkScale
-                        scaleY = artworkScale
+                        val s = artworkScaleState.value
+                        scaleX = s
+                        scaleY = s
                     }
             ) {
                 AsyncImage(
-                    model = track.artworkUrl,
+                    model = heroRequest,
                     contentDescription = track.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -307,19 +317,23 @@ fun NowPlayingSheet(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Pill Handle
-            Spacer(Modifier.height(6.dp))
+            // Top Pill Handle (48dp accessible hit area)
             Box(
                 modifier = Modifier
-                    .width(38.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.45f))
-                    .clickable { onDismiss() }
-            )
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.45f))
+                )
+            }
 
             if (panelMode == PlayerPanelMode.ARTWORK) {
-                Spacer(Modifier.height(6.dp))
                 Text(
                     text = "Playing from Queue",
                     style = MaterialTheme.typography.labelSmall,
@@ -334,8 +348,11 @@ fun NowPlayingSheet(
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.16f))
                         .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                        .clickable { onSeekTo((durationMs * 0.35f).toLong()) }
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .springPressScale(pressedScale = 0.93f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSeekTo((durationMs * 0.35f).toLong())
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -391,13 +408,17 @@ fun NowPlayingSheet(
                     CircleIconButton(
                         icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         tint = if (track.isLiked) Color(0xFFF5C26B) else Color.White,
-                        onClick = onToggleLike
+                        contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleLike()
+                        }
                     )
-                    Spacer(Modifier.width(8.dp))
                     CircleIconButton(
                         icon = Icons.Rounded.MoreHoriz,
                         tint = Color.White,
-                        onClick = { showBitChordOptionsMenu = true }
+                        contentDescription = "More options",
+                        onClick = { showPlayerOptionsMenu = true }
                     )
                 }
 
@@ -422,9 +443,9 @@ fun NowPlayingSheet(
                         when (mode) {
                             PlayerPanelMode.LYRICS -> {
                                 Box(Modifier.fillMaxSize()) {
-                                    AppleLyricsView(
+                                    NowPlayingLyricsHost(
                                         lyrics = lyrics,
-                                        currentPositionMs = positionMs,
+                                        positionMsFlow = positionMsFlow,
                                         onSeekTo = onSeekTo,
                                         hazeState = hazeState,
                                         modifier = Modifier.fillMaxSize()
@@ -440,11 +461,13 @@ fun NowPlayingSheet(
                                         CircleIconButton(
                                             icon = Icons.Rounded.Language,
                                             tint = Color.White,
+                                            contentDescription = "Lyrics info",
                                             onClick = onShowStatsForNerds
                                         )
                                         CircleIconButton(
                                             icon = Icons.Rounded.Translate,
                                             tint = Color.White,
+                                            contentDescription = "Translate lyrics",
                                             onClick = onTranslateLyrics
                                         )
                                     }
@@ -493,7 +516,7 @@ fun NowPlayingSheet(
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.basicMarquee()
                         )
                         Text(
                             text = track.artist,
@@ -507,13 +530,17 @@ fun NowPlayingSheet(
                     CircleIconButton(
                         icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         tint = if (track.isLiked) Color(0xFFF5C26B) else Color.White,
-                        onClick = onToggleLike
+                        contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleLike()
+                        }
                     )
-                    Spacer(Modifier.width(8.dp))
                     CircleIconButton(
                         icon = Icons.Rounded.MoreHoriz,
                         tint = Color.White,
-                        onClick = { showBitChordOptionsMenu = true }
+                        contentDescription = "More options",
+                        onClick = { showPlayerOptionsMenu = true }
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -534,9 +561,9 @@ fun NowPlayingSheet(
                     )
                 }
             } else {
-                WordSyncedLyricsPreviewLine(
+                NowPlayingLyricsPreviewHost(
                     lyrics = lyrics,
-                    currentPositionMs = positionMs,
+                    positionMsFlow = positionMsFlow,
                     onClick = { panelMode = PlayerPanelMode.LYRICS },
                     textColor = Color.White
                 )
@@ -555,53 +582,32 @@ fun NowPlayingSheet(
             }
 
             // Thin BitChord Scrubber + Remaining Time (-3:24) + FLAC/Lossless badge below scrubber (only after upgrading)
-            val safeDuration = durationMs.coerceAtLeast(1L)
-            val seekFraction by remember(positionMs, safeDuration) {
-                derivedStateOf { (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f) }
-            }
-            ElasticScrubber(
-                value = seekFraction,
-                onValueChange = { fraction -> onSeekTo((fraction * safeDuration).toLong()) },
-                activeColor = Color.White,
-                trackColor = Color.White.copy(alpha = 0.28f)
+            NowPlayingScrubberSection(
+                positionMsFlow = positionMsFlow,
+                durationMs = durationMs,
+                audioInfo = audioInfo,
+                isUpgradingQuality = isUpgradingQuality,
+                onSeekTo = onSeekTo
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = formatTime(positionMs),
-                    style = AuraTheme.typographyTokens.TabularTimestamp,
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-                if (audioInfo.isLossless || isUpgradingQuality) {
-                    AudioQualityBadge(
-                        formatLabel = if (audioInfo.codec.contains("FLAC", ignoreCase = true)) "FLAC" else "Lossless",
-                        sampleRateHz = audioInfo.sampleRateHz,
-                        bitDepth = audioInfo.bitDepth,
-                        isLossless = true,
-                        bitrateKbps = audioInfo.bitrateKbps,
-                        isUpgrading = isUpgradingQuality,
-                        compact = true
-                    )
-                }
-                Text(
-                    text = "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}",
-                    style = AuraTheme.typographyTokens.TabularTimestamp,
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-            }
 
             Spacer(Modifier.height(14.dp))
 
-            // Transport Row: FastRewind · Play/Pause · FastForward (Screenshot 1)
+            // Transport Row: FastRewind · Play/Pause · FastForward (Apple spring response + morph)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onSkipPrevious, modifier = Modifier.size(52.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .springPressScale(pressedScale = 0.86f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSkipPrevious()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.FastRewind,
                         contentDescription = "Previous",
@@ -609,15 +615,42 @@ fun NowPlayingSheet(
                         modifier = Modifier.size(38.dp)
                     )
                 }
-                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(64.dp)) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play/Pause",
-                        tint = Color.White,
-                        modifier = Modifier.size(48.dp)
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .springPressScale(pressedScale = 0.86f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTogglePlayPause()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = isPlaying,
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.76f, animationSpec = spring(stiffness = Spring.StiffnessMedium)) + fadeIn(tween(120))) togetherWith
+                                (scaleOut(targetScale = 0.76f, animationSpec = tween(100)) + fadeOut(tween(100)))
+                        },
+                        label = "PlayPauseMorph"
+                    ) { playing ->
+                        Icon(
+                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(48.dp)
+                        )
+                    }
                 }
-                IconButton(onClick = onSkipNext, modifier = Modifier.size(52.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .springPressScale(pressedScale = 0.86f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSkipNext()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.FastForward,
                         contentDescription = "Next",
@@ -627,37 +660,34 @@ fun NowPlayingSheet(
                 }
             }
 
-            // Thin Volume Bar (Screenshot 1)
+            // Sleek Apple-style Thin Volume Scrubber
             if (!hideVolumeBar) {
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
-                        contentDescription = null,
+                        contentDescription = "Decrease volume",
                         tint = Color.White.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp)
                     )
-                    Slider(
-                        value = volumeLevel,
+                    ElasticScrubber(
+                        value = volumeLevel.coerceIn(0f, 1f),
                         onValueChange = { level ->
                             volumeLevel = level
                             val targetVol = (level * maxVolume).toInt().coerceIn(0, maxVolume)
                             audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
                         },
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                        ),
+                        activeColor = Color.White.copy(alpha = 0.92f),
+                        trackColor = Color.White.copy(alpha = 0.24f),
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = null,
+                        contentDescription = "Increase volume",
                         tint = Color.White.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp)
                     )
@@ -666,32 +696,53 @@ fun NowPlayingSheet(
 
             Spacer(Modifier.height(6.dp))
 
-            // Bottom 3-Icon Bar: Lyrics · Audio Output · Queue (Screenshots 1 & 5)
+            // Bottom 3-Icon Bar: Lyrics · Audio Output · Queue (48dp touch targets + animated state)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val lyricsActive = panelMode == PlayerPanelMode.LYRICS
+                val lyricsBg by animateColorAsState(
+                    targetValue = if (lyricsActive) Color.White else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "LyricsTabBg"
+                )
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (lyricsActive) Color.White else Color.Transparent)
-                        .clickable {
+                        .size(48.dp)
+                        .springPressScale(pressedScale = 0.88f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             panelMode = if (lyricsActive) PlayerPanelMode.ARTWORK else PlayerPanelMode.LYRICS
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lyrics,
-                        contentDescription = "Lyrics",
-                        tint = if (lyricsActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(lyricsBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = "Lyrics",
+                            tint = if (lyricsActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
 
-                IconButton(onClick = { showAudioOutputSheet = true }) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .springPressScale(pressedScale = 0.88f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showAudioOutputSheet = true
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Podcasts,
                         contentDescription = "Audio Output",
@@ -701,22 +752,34 @@ fun NowPlayingSheet(
                 }
 
                 val queueActive = panelMode == PlayerPanelMode.QUEUE
+                val queueBg by animateColorAsState(
+                    targetValue = if (queueActive) Color.White else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "QueueTabBg"
+                )
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (queueActive) Color.White else Color.Transparent)
-                        .clickable {
+                        .size(48.dp)
+                        .springPressScale(pressedScale = 0.88f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             panelMode = if (queueActive) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = "Queue",
-                        tint = if (queueActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(queueBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = "Queue",
+                            tint = if (queueActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
 
@@ -730,7 +793,7 @@ fun NowPlayingSheet(
 
         // 4. BitChord Frosted Glass Options Menu Overlay (Screenshot 2)
         AnimatedVisibility(
-            visible = showBitChordOptionsMenu,
+            visible = showPlayerOptionsMenu,
             enter = fadeIn() + scaleIn(initialScale = 0.92f),
             exit = fadeOut() + scaleOut(targetScale = 0.92f),
             modifier = Modifier.fillMaxSize()
@@ -739,7 +802,7 @@ fun NowPlayingSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.35f))
-                    .clickable { showBitChordOptionsMenu = false }
+                    .clickable { showPlayerOptionsMenu = false }
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(top = 12.dp, end = 16.dp, bottom = 18.dp),
@@ -779,52 +842,52 @@ fun NowPlayingSheet(
                                 label = "Like",
                                 onClick = {
                                     onToggleLike()
-                                    showBitChordOptionsMenu = false
+                                    showPlayerOptionsMenu = false
                                 }
                             )
                             QuickMenuAction(
                                 icon = Icons.Rounded.HeartBroken,
                                 label = "Dislike",
-                                onClick = { showBitChordOptionsMenu = false }
+                                onClick = { showPlayerOptionsMenu = false }
                             )
                             QuickMenuAction(
                                 icon = Icons.Rounded.Share,
                                 label = "Share",
                                 onClick = {
-                                    showBitChordOptionsMenu = false
+                                    showPlayerOptionsMenu = false
                                     onMoreClick()
                                 }
                             )
                         }
                         MenuDivider()
                         MenuOptionRow(Icons.Rounded.AutoAwesome, "Upgrade quality") {
-                            showBitChordOptionsMenu = false
+                            showPlayerOptionsMenu = false
                             onUpgradeQuality()
                         }
                         MenuOptionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist") {
-                            showBitChordOptionsMenu = false
+                            showPlayerOptionsMenu = false
                             onMoreClick()
                         }
                         MenuDivider()
                         MenuOptionRow(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play next") {
-                            showBitChordOptionsMenu = false
+                            showPlayerOptionsMenu = false
                             onMoreClick()
                         }
                         MenuOptionRow(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") {
-                            showBitChordOptionsMenu = false
+                            showPlayerOptionsMenu = false
                             onMoreClick()
                         }
                         MenuOptionRow(Icons.Rounded.Download, if (track.isDownloaded) "Downloaded" else "Download") {
-                            showBitChordOptionsMenu = false
+                            showPlayerOptionsMenu = false
                             onDownload()
                         }
                         MenuDivider()
                         MenuOptionRow(Icons.Rounded.Info, "Song Info") {
-                            showBitChordOptionsMenu = false
+                            showPlayerOptionsMenu = false
                             onShowStatsForNerds()
                         }
                         MenuOptionRow(Icons.Rounded.Bedtime, "Sleep timer (${sleepTimerOption.label})") {
-                            showBitChordOptionsMenu = false
+                            showPlayerOptionsMenu = false
                             showSleepDialog = true
                         }
                         MenuOptionRow(
@@ -968,17 +1031,24 @@ fun NowPlayingSheet(
 private fun CircleIconButton(
     icon: ImageVector,
     tint: Color,
+    contentDescription: String,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.16f))
-            .clickable(onClick = onClick),
+            .size(48.dp)
+            .springPressScale(pressedScale = 0.88f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(18.dp))
+        }
     }
 }
 
@@ -1015,6 +1085,86 @@ private fun MenuOptionRow(icon: ImageVector, title: String, onClick: () -> Unit)
 @Composable
 private fun MenuDivider() {
     HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
+}
+
+@Composable
+private fun NowPlayingLyricsHost(
+    lyrics: LyricsResult?,
+    positionMsFlow: StateFlow<Long>,
+    onSeekTo: (Long) -> Unit,
+    hazeState: HazeState,
+    modifier: Modifier = Modifier
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    AppleLyricsView(
+        lyrics = lyrics,
+        currentPositionMs = positionMs,
+        onSeekTo = onSeekTo,
+        hazeState = hazeState,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun NowPlayingLyricsPreviewHost(
+    lyrics: LyricsResult?,
+    positionMsFlow: StateFlow<Long>,
+    onClick: () -> Unit,
+    textColor: Color
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    WordSyncedLyricsPreviewLine(
+        lyrics = lyrics,
+        currentPositionMs = positionMs,
+        onClick = onClick,
+        textColor = textColor
+    )
+}
+
+@Composable
+private fun NowPlayingScrubberSection(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    audioInfo: PlaybackAudioInfo,
+    isUpgradingQuality: Boolean,
+    onSeekTo: (Long) -> Unit
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val seekFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    ElasticScrubber(
+        value = seekFraction,
+        onValueChange = { fraction -> onSeekTo((fraction * safeDuration).toLong()) },
+        activeColor = Color.White,
+        trackColor = Color.White.copy(alpha = 0.28f)
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = formatTime(positionMs),
+            style = AuraTheme.typographyTokens.TabularTimestamp,
+            color = Color.White.copy(alpha = 0.72f)
+        )
+        if (audioInfo.isLossless || isUpgradingQuality) {
+            AudioQualityBadge(
+                formatLabel = if (audioInfo.codec.contains("FLAC", ignoreCase = true)) "FLAC" else "Lossless",
+                sampleRateHz = audioInfo.sampleRateHz,
+                bitDepth = audioInfo.bitDepth,
+                isLossless = true,
+                bitrateKbps = audioInfo.bitrateKbps,
+                isUpgrading = isUpgradingQuality,
+                compact = true
+            )
+        }
+        Text(
+            text = "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}",
+            style = AuraTheme.typographyTokens.TabularTimestamp,
+            color = Color.White.copy(alpha = 0.72f)
+        )
+    }
 }
 
 private fun formatTime(ms: Long): String {

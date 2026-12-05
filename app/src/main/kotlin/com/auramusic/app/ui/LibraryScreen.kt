@@ -21,28 +21,31 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.TrendingDown
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,14 +54,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auramusic.core.model.ConnectedAccountsState
 import com.auramusic.core.model.Playlist
 import com.auramusic.core.model.Track
+import com.auramusic.core.model.UiCustomizationConfig
 import com.auramusic.core.ui.components.AuraArtwork
 import com.auramusic.core.ui.components.TrackRow
 import com.auramusic.core.ui.glass.GlassCardSurface
@@ -77,10 +83,10 @@ private enum class LibraryFolder(val title: String, val icon: ImageVector) {
     DOWNLOADED("Downloaded", Icons.Rounded.CheckCircleOutline),
     EXPORTED("Exported", Icons.Rounded.UploadFile),
     CACHED("Cached", Icons.Rounded.Cached),
-    TOP_50("My top 50", Icons.Rounded.TrendingUp),
-    BOTTOM_50("My bottom 50", Icons.Rounded.TrendingDown),
+    TOP_50("My top 50", Icons.AutoMirrored.Rounded.TrendingUp),
+    BOTTOM_50("My bottom 50", Icons.AutoMirrored.Rounded.TrendingDown),
     LOCAL_MUSIC("Local Music", Icons.Rounded.Folder),
-    TASTE_MIX("Taste Mix", Icons.Rounded.PlaylistPlay)
+    TASTE_MIX("Taste Mix", Icons.AutoMirrored.Rounded.PlaylistPlay)
 }
 
 @Composable
@@ -89,19 +95,44 @@ fun LibraryScreen(
     downloadedTracks: List<Track>,
     likedTracks: List<Track>,
     playlists: List<Playlist>,
+    prebuiltPlaylists: List<Playlist>,
+    spotifyPlaylists: List<Playlist>,
+    accountsState: ConnectedAccountsState,
+    uiConfig: UiCustomizationConfig,
     currentTrackId: String?,
     onScanLocal: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCreatePlaylist: (String) -> Unit,
+    onUpdateUiConfig: (UiCustomizationConfig) -> Unit,
+    onPickAvatarPhoto: () -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleLike: (Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
     bottomInsetPadding: PaddingValues,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onScrollDirectionChanged: (Boolean) -> Unit = {}
 ) {
+    val listState = rememberLazyListState()
+    var lastIndex by remember { mutableIntStateOf(0) }
+    var lastOffset by remember { mutableIntStateOf(0) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                val scrollingDown = if (index != lastIndex) index > lastIndex else offset > lastOffset + 12
+                val scrollingUp = if (index != lastIndex) index < lastIndex else offset < lastOffset - 12
+                if (scrollingDown) onScrollDirectionChanged(true)
+                else if (scrollingUp || (index == 0 && offset == 0)) onScrollDirectionChanged(false)
+                lastIndex = index
+                lastOffset = offset
+            }
+    }
+
     var selectedChip by remember { mutableStateOf(LibraryFilterChip.PLAYLISTS) }
     var inAppSource by remember { mutableStateOf(true) }
     var activeFolder by remember { mutableStateOf<LibraryFolder?>(null) }
     var sortDescending by remember { mutableStateOf(false) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
 
     val allSongs = remember(likedTracks, downloadedTracks, localTracks) {
         (likedTracks + downloadedTracks + localTracks).distinctBy { it.id }
@@ -121,68 +152,51 @@ fun LibraryScreen(
         }
     }
 
-    val sortedPlaylists = remember(playlists, sortDescending) {
-        if (sortDescending) playlists.reversed() else playlists
+    val combinedPlaylists = remember(inAppSource, playlists, prebuiltPlaylists, spotifyPlaylists) {
+        val base = if (inAppSource) {
+            (playlists + prebuiltPlaylists).distinctBy { it.id }
+        } else {
+            spotifyPlaylists.ifEmpty { prebuiltPlaylists }
+        }
+        base
     }
 
+    val sortedPlaylists = remember(combinedPlaylists, sortDescending) {
+        if (sortDescending) combinedPlaylists.reversed() else combinedPlaylists
+    }
+
+    val squircleChip = RoundedCornerShape(16.dp)
+    val squirclePill = RoundedCornerShape(20.dp)
+
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
         contentPadding = PaddingValues(
-            top = 12.dp,
+            top = 14.dp,
             bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // BitChord-style Header: "Library" + 4 action icons
+        // Unified Top Bar: "Library" + Squircle Capsule with animated Settings icon
         item(key = "lib_header", contentType = "header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Library",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = AuraTheme.colors.textPrimary
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LibraryTopIconButton(
-                        icon = Icons.Rounded.History,
-                        contentDescription = "History",
-                        onClick = { activeFolder = LibraryFolder.CACHED }
-                    )
-                    LibraryTopIconButton(
-                        icon = Icons.Rounded.TrendingUp,
-                        contentDescription = "Stats",
-                        onClick = { activeFolder = LibraryFolder.TOP_50 }
-                    )
-                    LibraryTopIconButton(
-                        icon = Icons.Rounded.Group,
-                        contentDescription = "Scan Local Music",
-                        onClick = onScanLocal
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .border(1.5.dp, AuraTheme.colors.accent.copy(alpha = 0.7f), CircleShape)
-                            .clickable(onClick = onOpenSettings),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Settings",
-                            tint = AuraTheme.colors.textPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
-            }
+            NebulaTopHeaderBar(
+                title = "Library",
+                subtitle = null,
+                useEditorialSerif = false,
+                showSettingsInPill = true,
+                downloadedTracks = downloadedTracks,
+                currentTrackId = currentTrackId,
+                accountsState = accountsState,
+                uiConfig = uiConfig,
+                onPlayTracks = onPlayTracks,
+                onToggleLike = onToggleLike,
+                onTrackMoreClick = onTrackMoreClick,
+                onOpenSettings = onOpenSettings,
+                onUpdateUiConfig = onUpdateUiConfig,
+                onPickAvatarPhoto = onPickAvatarPhoto
+            )
         }
 
         // Filter Chips Row: Playlists | Songs | Albums | Artists
@@ -195,7 +209,7 @@ fun LibraryScreen(
                     val selected = selectedChip == chip && activeFolder == null
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(squircleChip)
                             .background(
                                 if (selected) AuraTheme.colors.surfaceCardElevated
                                 else Color.White.copy(alpha = 0.06f)
@@ -203,8 +217,8 @@ fun LibraryScreen(
                             .border(
                                 width = 1.dp,
                                 color = if (selected) AuraTheme.colors.accent.copy(alpha = 0.65f)
-                                else Color.White.copy(alpha = 0.10f),
-                                shape = CircleShape
+                                else Color.White.copy(alpha = 0.12f),
+                                shape = squircleChip
                             )
                             .clickable {
                                 activeFolder = null
@@ -223,15 +237,15 @@ fun LibraryScreen(
             }
         }
 
-        // "In App Library | Spotify" Toggle Pill
+        // "In App Library | Spotify" Squircle Toggle Pill
         item(key = "lib_source_toggle", contentType = "toggle") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .clip(CircleShape)
+                    .clip(squirclePill)
                     .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), squirclePill)
                     .padding(4.dp)
             ) {
                 LibrarySourceTab(
@@ -251,7 +265,7 @@ fun LibraryScreen(
             }
         }
 
-        // If a folder is opened, show back pill + its tracks
+        // Opened Folder View
         if (activeFolder != null) {
             item(key = "lib_folder_back", contentType = "folder_header") {
                 Row(
@@ -265,13 +279,13 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(squircleChip)
                             .background(Color.White.copy(alpha = 0.08f))
                             .clickable { activeFolder = null }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
                             tint = AuraTheme.colors.textPrimary,
                             modifier = Modifier.size(18.dp)
@@ -290,7 +304,7 @@ fun LibraryScreen(
                             color = AuraTheme.colors.accent,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
-                                .clip(CircleShape)
+                                .clip(squircleChip)
                                 .clickable(onClick = onScanLocal)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
@@ -330,7 +344,7 @@ fun LibraryScreen(
                 }
             }
         } else {
-            // 2-Column Folder Grid (8 items including single unified "Local Music" folder)
+            // 2-Column Squircle Folder Grid
             item(key = "lib_folder_grid", contentType = "folder_grid") {
                 val pairs = LibraryFolder.entries.chunked(2)
                 Column(
@@ -343,7 +357,7 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             rowFolders.forEach { folder ->
-                                LibraryFolderPill(
+                                LibraryFolderSquircle(
                                     title = folder.title,
                                     icon = folder.icon,
                                     onClick = { activeFolder = folder },
@@ -355,127 +369,199 @@ fun LibraryScreen(
                 }
             }
 
-            if (selectedChip == LibraryFilterChip.SONGS) {
-                itemsIndexed(
-                    items = allSongs,
-                    key = { _, t -> "allsongs_${t.id}" },
-                    contentType = { _, _ -> "track" }
-                ) { index, track ->
-                    TrackRow(
-                        track = track,
-                        isPlaying = track.id == currentTrackId,
-                        onClick = { onPlayTracks(allSongs, index) },
-                        onToggleLike = { onToggleLike(track) },
-                        onMoreClick = { onTrackMoreClick(track) },
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp)
-                            .animateItem()
-                    )
-                }
-            } else {
-                // Playlists Section Header + Sort Pill
-                item(key = "lib_playlists_header", contentType = "section_header") {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Playlists",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = AuraTheme.colors.textPrimary
-                            )
-                            Text(
-                                text = "${sortedPlaylists.size} playlists",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AuraTheme.colors.textSecondary
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
-                                    .clickable { sortDescending = !sortDescending }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "Date added",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = AuraTheme.colors.textPrimary
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
-                                    .clickable { sortDescending = !sortDescending }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDropUp,
-                                    contentDescription = "Sort",
-                                    tint = AuraTheme.colors.textPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+            when (selectedChip) {
+                LibraryFilterChip.SONGS -> {
+                    itemsIndexed(
+                        items = allSongs,
+                        key = { _, t -> "allsongs_${t.id}" },
+                        contentType = { _, _ -> "track" }
+                    ) { index, track ->
+                        TrackRow(
+                            track = track,
+                            isPlaying = track.id == currentTrackId,
+                            onClick = { onPlayTracks(allSongs, index) },
+                            onToggleLike = { onToggleLike(track) },
+                            onMoreClick = { onTrackMoreClick(track) },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .animateItem()
+                        )
                     }
                 }
 
-                // 2-Column Playlists Grid
-                val playlistRows = sortedPlaylists.chunked(2)
-                itemsIndexed(
-                    items = playlistRows,
-                    key = { idx, row -> "pl_row_${idx}_${row.firstOrNull()?.id}" },
-                    contentType = { _, _ -> "playlist_row" }
-                ) { _, row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        row.forEach { playlist ->
-                            LibraryPlaylistGridCard(
-                                playlist = playlist,
-                                onClick = {
-                                    if (playlist.tracks.isNotEmpty()) {
-                                        onPlayTracks(playlist.tracks, 0)
+                LibraryFilterChip.ARTISTS -> {
+                    val artistGroups = allSongs.groupBy {
+                        it.artist.split(",", "&", "feat.", "ft.", "•").firstOrNull()?.trim().orEmpty().ifBlank { it.artist }
+                    }.entries.toList()
+                    items(artistGroups, key = { "lib_art_${it.key}" }) { (artist, tracks) ->
+                        TrackRow(
+                            track = tracks.first().copy(title = artist, artist = "${tracks.size} tracks"),
+                            isPlaying = false,
+                            onClick = { onPlayTracks(tracks, 0) },
+                            onMoreClick = {},
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                }
+
+                else -> {
+                    // Playlists / Albums Section Header + Uiverse "+ New Playlist" Button
+                    item(key = "lib_playlists_header", contentType = "section_header") {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (selectedChip == LibraryFilterChip.ALBUMS) "Albums & Mixes" else "Playlists",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AuraTheme.colors.textPrimary
+                                )
+                                Text(
+                                    text = "${sortedPlaylists.size} items",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AuraTheme.colors.textSecondary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .clickable { sortDescending = !sortDescending }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Date added",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = AuraTheme.colors.textPrimary
+                                        )
                                     }
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .clickable { sortDescending = !sortDescending }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowDropUp,
+                                            contentDescription = "Sort",
+                                            tint = AuraTheme.colors.textPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                // Uiverse-inspired "+ New Playlist" Squircle Button
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(Color(0xFF7C6BFF), Color(0xFFB366FF))
+                                            )
+                                        )
+                                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                        .springPressScale(pressedScale = 0.95f) { showCreatePlaylistDialog = true }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                    Text(
+                                        text = "New Playlist",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
                         }
-                        if (row.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+
+                    // 2-Column Playlists & Prebuilt Albums Grid
+                    val playlistRows = sortedPlaylists.chunked(2)
+                    itemsIndexed(
+                        items = playlistRows,
+                        key = { idx, row -> "pl_row_${idx}_${row.firstOrNull()?.id}" },
+                        contentType = { _, _ -> "playlist_row" }
+                    ) { _, row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            row.forEach { playlist ->
+                                LibraryPlaylistGridCard(
+                                    playlist = playlist,
+                                    onClick = {
+                                        if (playlist.tracks.isNotEmpty()) {
+                                            onPlayTracks(playlist.tracks, 0)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (row.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun LibraryTopIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    IconButton(onClick = onClick, modifier = Modifier.size(38.dp)) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = AuraTheme.colors.textPrimary,
-            modifier = Modifier.size(21.dp)
+    if (showCreatePlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylistDialog = false },
+            containerColor = Color(0xFF100E22),
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Create Playlist", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    label = { Text("Playlist name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (newPlaylistName.isNotBlank()) {
+                            onCreatePlaylist(newPlaylistName)
+                            newPlaylistName = ""
+                            showCreatePlaylistDialog = false
+                        }
+                    }
+                ) {
+                    Text("Create", color = AuraTheme.colors.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylistDialog = false }) {
+                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                }
+            }
         )
     }
 }
@@ -490,7 +576,7 @@ private fun LibrarySourceTab(
 ) {
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(16.dp))
             .background(if (selected) Color(0xFFE5E7EB) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 12.dp),
@@ -515,15 +601,15 @@ private fun LibrarySourceTab(
 }
 
 @Composable
-private fun LibraryFolderPill(
+private fun LibraryFolderSquircle(
     title: String,
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     GlassCardSurface(
-        shape = CircleShape,
-        tintColor = Color.White.copy(alpha = 0.05f),
+        shape = RoundedCornerShape(20.dp),
+        tintColor = Color.White.copy(alpha = 0.06f),
         modifier = modifier.springPressScale(pressedScale = 0.96f, onClick = onClick)
     ) {
         Row(
@@ -569,25 +655,27 @@ private fun LibraryPlaylistGridCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(Color(0xFF161326)),
             contentAlignment = Alignment.Center
         ) {
             if (collageUrls.size >= 4) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        AuraArtwork(artworkUrl = collageUrls[0], contentDescription = null, modifier = Modifier.weight(1f).fillMaxSize())
-                        AuraArtwork(artworkUrl = collageUrls[1], contentDescription = null, modifier = Modifier.weight(1f).fillMaxSize())
+                        AuraArtwork(artworkUrl = collageUrls[0], contentDescription = null, cornerRadius = 0.dp, showSpecularBorder = false, decodeSizePx = 192, modifier = Modifier.weight(1f).fillMaxSize())
+                        AuraArtwork(artworkUrl = collageUrls[1], contentDescription = null, cornerRadius = 0.dp, showSpecularBorder = false, decodeSizePx = 192, modifier = Modifier.weight(1f).fillMaxSize())
                     }
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        AuraArtwork(artworkUrl = collageUrls[2], contentDescription = null, modifier = Modifier.weight(1f).fillMaxSize())
-                        AuraArtwork(artworkUrl = collageUrls[3], contentDescription = null, modifier = Modifier.weight(1f).fillMaxSize())
+                        AuraArtwork(artworkUrl = collageUrls[2], contentDescription = null, cornerRadius = 0.dp, showSpecularBorder = false, decodeSizePx = 192, modifier = Modifier.weight(1f).fillMaxSize())
+                        AuraArtwork(artworkUrl = collageUrls[3], contentDescription = null, cornerRadius = 0.dp, showSpecularBorder = false, decodeSizePx = 192, modifier = Modifier.weight(1f).fillMaxSize())
                     }
                 }
             } else if (collageUrls.isNotEmpty()) {
                 AuraArtwork(
                     artworkUrl = collageUrls.first(),
                     contentDescription = playlist.title,
+                    cornerRadius = 22.dp,
+                    decodeSizePx = 384,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -608,7 +696,7 @@ private fun LibraryPlaylistGridCard(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "${playlist.tracks.size} songs",
+            text = "${playlist.tracks.size.coerceAtLeast(playlist.trackCount)} songs",
             style = MaterialTheme.typography.bodySmall,
             fontSize = 12.sp,
             color = AuraTheme.colors.textSecondary,

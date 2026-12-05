@@ -111,7 +111,7 @@ fun SearchScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(SEARCH_SUGGESTIONS) { suggestion ->
+                items(SEARCH_SUGGESTIONS, key = { it }) { suggestion ->
                     FilterChip(
                         selected = false,
                         onClick = {

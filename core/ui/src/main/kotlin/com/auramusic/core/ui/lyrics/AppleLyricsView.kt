@@ -247,7 +247,7 @@ private fun LyricLineItem(
     textColor: Color,
     onClick: () -> Unit
 ) {
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isActive) 1.12f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
@@ -256,7 +256,7 @@ private fun LyricLineItem(
         label = "LyricLineScale"
     )
 
-    val alpha by animateFloatAsState(
+    val alphaState = animateFloatAsState(
         targetValue = when {
             !isSynced -> 0.88f
             isActive -> 1.0f
@@ -267,17 +267,12 @@ private fun LyricLineItem(
         label = "LyricLineAlpha"
     )
 
-    val targetBlur = when {
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> 0.dp
-        isActive || disableBlur -> 0.dp
-        distanceFromActive == 1 -> 1.2.dp
-        else -> 2.4.dp
+    val nearBlur = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) androidx.compose.ui.graphics.BlurEffect(3.2f, 3.2f) else null
     }
-    val blurRadius by animateDpAsState(
-        targetValue = targetBlur,
-        animationSpec = tween(durationMillis = 280),
-        label = "LyricLineBlur"
-    )
+    val farBlur = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) androidx.compose.ui.graphics.BlurEffect(6.4f, 6.4f) else null
+    }
 
     val baseTextStyle = MaterialTheme.typography.headlineMedium.copy(
         fontSize = fontSizeSp.sp,
@@ -302,16 +297,15 @@ private fun LyricLineItem(
     val lineModifier = Modifier
         .fillMaxWidth()
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
             transformOrigin = TransformOrigin(0f, 0.5f)
-            this.alpha = alpha
-        }
-        .let { mod ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0.dp) {
-                mod.blur(blurRadius)
-            } else {
-                mod
+            alpha = alphaState.value
+            renderEffect = when {
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isActive || disableBlur -> null
+                distanceFromActive == 1 -> nearBlur
+                else -> farBlur
             }
         }
         .clickable(

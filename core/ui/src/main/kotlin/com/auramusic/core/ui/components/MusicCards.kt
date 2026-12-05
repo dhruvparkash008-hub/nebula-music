@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -53,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import coil3.request.crossfade
 import com.auramusic.core.model.Album
 import com.auramusic.core.model.AudioSourceType
@@ -77,6 +78,7 @@ import com.auramusic.core.ui.glass.LiquidGlassSurface
 import com.auramusic.core.ui.motion.AnimatedPlayPauseButton
 import com.auramusic.core.ui.motion.AnimatedSkipButton
 import com.auramusic.core.ui.motion.AudioQualityBadge
+import com.auramusic.core.ui.motion.DotMatrixEqualizer
 import com.auramusic.core.ui.motion.springPressScale
 import com.auramusic.core.ui.theme.AuraTheme
 import com.auramusic.core.ui.theme.AuraTypographyTokens
@@ -106,15 +108,18 @@ fun AuraArtwork(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
-    showSpecularBorder: Boolean = true
+    showSpecularBorder: Boolean = true,
+    decodeSizePx: Int = 512
 ) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(cornerRadius)
     val highResUrl = remember(artworkUrl) { resolveHighResArtworkUrl(artworkUrl) }
-    val request = remember(highResUrl, context) {
+    val request = remember(highResUrl, context, decodeSizePx) {
         ImageRequest.Builder(context)
             .data(highResUrl)
-            .crossfade(250)
+            .size(decodeSizePx)
+            .allowHardware(true)
+            .crossfade(200)
             .build()
     }
 
@@ -199,22 +204,22 @@ fun TrackRow(
             AuraArtwork(
                 artworkUrl = track.artworkUrl,
                 contentDescription = track.title,
-                cornerRadius = 12.dp,
+                cornerRadius = 14.dp,
+                decodeSizePx = 256,
                 modifier = Modifier.fillMaxSize()
             )
             if (isPlaying) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x99240404)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x99060510)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = "Playing",
-                        tint = AuraTheme.colors.losslessGold,
-                        modifier = Modifier.size(24.dp)
+                    DotMatrixEqualizer(
+                        isPlaying = true,
+                        color = Color(0xFFA78BFA),
+                        size = 20.dp
                     )
                 }
             }
@@ -450,46 +455,44 @@ fun FloatingMiniPlayer(
     val customization = LocalUiCustomization.current
     val auraColors = AuraTheme.colors
     val clampedProgress = progress.coerceIn(0f, 1f)
+    val pillShape = RoundedCornerShape(24.dp)
+    val primaryTextColor = if (auraColors.isLight) auraColors.textPrimary else Color.White
+    val secondaryTextColor = if (auraColors.isLight) auraColors.textSecondary else Color.White.copy(alpha = 0.70f)
 
-    val animatedHeight by animateDpAsState(
-        targetValue = if (isCollapsed) 56.dp else 132.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "MiniPlayerHeight"
-    )
-
-    BoxWithConstraints(
+    Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.CenterStart
     ) {
-        val animatedWidth by animateDpAsState(
-            targetValue = if (isCollapsed) 56.dp else maxWidth,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "MiniPlayerWidth"
-        )
-
         LiquidGlassSurface(
             hazeState = hazeState,
-            shape = RoundedCornerShape(28.dp),
-            cornerRadius = 28.dp,
+            shape = pillShape,
+            cornerRadius = 24.dp,
             tintColor = auraColors.glassFill,
             blurRadius = customization.glassBlurDp.dp,
             refractionStrength = customization.refractionStrength,
             modifier = Modifier
-                .width(animatedWidth)
-                .height(animatedHeight)
+                .fillMaxWidth()
+                .height(64.dp)
+                .border(
+                    width = 0.85.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(auraColors.glassBorderTop, auraColors.glassBorderBottom)
+                    ),
+                    shape = pillShape
+                )
                 .springPressScale(interactionSource = interactionSource, pressedScale = 0.98f)
-                .pointerInput(onExpand) {
+                .pointerInput(onExpand, onSkipNext, onSkipPrevious) {
                     var totalDragY = 0f
+                    var totalDragX = 0f
                     detectVerticalDragGestures(
-                        onDragStart = { totalDragY = 0f },
+                        onDragStart = {
+                            totalDragY = 0f
+                            totalDragX = 0f
+                        },
                         onVerticalDrag = { _, dragAmount -> totalDragY += dragAmount },
-                        onDragEnd = { if (totalDragY < -32f) onExpand() }
+                        onDragEnd = {
+                            if (totalDragY < -28f) onExpand()
+                        }
                     )
                 }
                 .clickable(
@@ -498,193 +501,98 @@ fun FloatingMiniPlayer(
                     onClick = onExpand
                 )
         ) {
-            AnimatedContent(
-                targetState = isCollapsed,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "MiniPlayerCollapseContent"
-            ) { collapsed ->
-                if (collapsed) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 10.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         AuraArtwork(
                             artworkUrl = track.artworkUrl,
                             contentDescription = track.title,
-                            cornerRadius = 24.dp,
-                            modifier = Modifier.size(44.dp)
+                            cornerRadius = 14.dp,
+                            decodeSizePx = 256,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Canvas(modifier = Modifier.fillMaxSize().padding(3.dp)) {
-                            drawArc(
-                                color = auraColors.losslessGold,
-                                startAngle = -90f,
-                                sweepAngle = 360f * clampedProgress,
-                                useCenter = false,
-                                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                            )
+                        if (isPlaying) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0x66060510)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DotMatrixEqualizer(
+                                    isPlaying = true,
+                                    color = Color.White,
+                                    size = 16.dp
+                                )
+                            }
                         }
                     }
-                } else {
-                    // Obsidian Music Pill Dock
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        AsyncImage(
-                            model = track.artworkUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(22.dp)
-                                .alpha(0.55f)
+
+                    Spacer(modifier = Modifier.width(11.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = primaryTextColor,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color(0x991A0808),
-                                            Color(0xCC120404)
-                                        )
-                                    )
-                                )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    }
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            // Top row: output device + Media output pill
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Headphones,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFFF2DE).copy(alpha = 0.85f),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = outputDeviceName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFFFF2DE).copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                        .padding(horizontal = 10.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = "Media output",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFFFF2DE)
-                                    )
-                                }
-                            }
+                    // Play / Pause with 48dp touch target & spring press
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .springPressScale(pressedScale = 0.86f, onClick = onTogglePlayPause),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = primaryTextColor,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
 
-                            // Title + Artist
-                            Column {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFFFFF2DE),
-                                    maxLines = 1,
-                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                                )
-                                Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFFFF2DE).copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            // Progress bar + timestamps + transport controls
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White.copy(alpha = 0.22f))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(clampedProgress)
-                                            .height(4.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(auraColors.losslessGold)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = formatDurationMs(positionMs),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFFFF2DE).copy(alpha = 0.65f)
-                                    )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                            contentDescription = "Like",
-                                            tint = if (track.isLiked) auraColors.losslessGold else Color(0xFFFFF2DE),
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clickable { onToggleLike() }
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.SkipPrevious,
-                                            contentDescription = "Previous",
-                                            tint = Color(0xFFFFF2DE),
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clickable { onSkipPrevious() }
-                                        )
-                                        Icon(
-                                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            contentDescription = "Play/Pause",
-                                            tint = Color(0xFFFFF2DE),
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .clickable { onTogglePlayPause() }
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.SkipNext,
-                                            contentDescription = "Next",
-                                            tint = Color(0xFFFFF2DE),
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clickable { onSkipNext() }
-                                        )
-                                    }
-                                    Text(
-                                        text = formatDurationMs(durationMs),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFFFF2DE).copy(alpha = 0.65f)
-                                    )
-                                }
-                            }
-                        }
+                    // Skip Next with 48dp touch target & spring press
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .springPressScale(pressedScale = 0.86f, onClick = onSkipNext),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next",
+                            tint = primaryTextColor.copy(alpha = 0.88f),
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
+
+                // Sleek integrated progress hairline along the bottom edge
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(clampedProgress)
+                        .height(2.dp)
+                        .background(auraColors.accent.copy(alpha = 0.92f))
+                )
             }
         }
     }

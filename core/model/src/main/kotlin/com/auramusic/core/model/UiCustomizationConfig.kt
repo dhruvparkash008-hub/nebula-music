@@ -59,6 +59,9 @@ data class UiCustomizationConfig(
     val showQualityBadges: Boolean = true,
     val collapsibleBottomBar: Boolean = true,
     val hapticFeedbackEnabled: Boolean = true,
+    val progressiveTopBlur: Boolean = true,
     val cosmicAvatarPreset: String = "SATURN",
-    val customAvatarUri: String? = null
+    val customAvatarUri: String? = null,
+    val dotMatrixRevealEnabled: Boolean = true,
+    val animationSpeedMultiplier: Float = 1.0f
 )

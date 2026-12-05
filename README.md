@@ -8,6 +8,9 @@ A high-res Android music player blending **Cosmic Lossless Audio**, **Echo Liqui
 - **UI & Motion:** Echo Backdrop Liquid Glass (configurable blur, lens refraction, chromatic aberration, 3D depth), ShaderGradient + Mandala/Paisley backdrops, Obsidian Pill Dock with collapse-to-orb, and BitChord-style Now Playing sheet with Queue, Synced Lyrics, Hardware Volume Bar, and Nerd Stats.
 - **Security:** `allowBackup="false"`, hardened Google Auth `WebView`, HTTPS + anti-SSRF addon validation, and `usesCleartextTraffic="false"`.
 
+## Download
+- **[Nebula-v2-debug.apk](https://github.com/dhruvparkash008-hub/nebula-music/raw/main/Nebula-v2-debug.apk)** — Latest Android build (Liquid Glass dock, redesigned MiniPlayer, word-synced lyrics, local DSP AutoMix).
+
 ## Build
 ```bash
 ./gradlew assembleDebug testDebugUnitTest

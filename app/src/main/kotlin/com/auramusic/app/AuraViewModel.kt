@@ -7,6 +7,8 @@ import com.auramusic.core.audio.PlaybackController
 import com.auramusic.core.audio.SoundConfigRepository
 import com.auramusic.core.database.dao.PlaylistDao
 import com.auramusic.core.database.dao.TrackDao
+import com.auramusic.core.database.entity.PlaylistEntity
+import com.auramusic.core.database.entity.PlaylistTrackCrossRef
 import com.auramusic.core.database.entity.TrackEntity
 import com.auramusic.core.model.AiHubConfig
 import com.auramusic.core.model.AiRecommendationSet
@@ -70,7 +72,7 @@ class AuraViewModel @Inject constructor(
     private val aiHubRepository: AiHubRepository,
     private val streamResolver: StreamResolver,
     private val trackDao: TrackDao,
-    playlistDao: PlaylistDao
+    private val playlistDao: PlaylistDao
 ) : ViewModel() {
 
     val currentTrack: StateFlow<Track?> = playbackController.currentTrack
@@ -149,6 +151,9 @@ class AuraViewModel @Inject constructor(
 
     private val _exploreCharts = MutableStateFlow<List<Playlist>>(emptyList())
     val exploreCharts: StateFlow<List<Playlist>> = _exploreCharts.asStateFlow()
+
+    private val _spotifyPlaylists = MutableStateFlow<List<Playlist>>(emptyList())
+    val spotifyPlaylists: StateFlow<List<Playlist>> = _spotifyPlaylists.asStateFlow()
 
     private val _quickPicks = MutableStateFlow<List<Track>>(emptyList())
     val quickPicks: StateFlow<List<Track>> = _quickPicks.asStateFlow()
@@ -477,6 +482,28 @@ class AuraViewModel @Inject constructor(
         }
     }
 
+    fun createPlaylist(title: String, initialTrack: Track? = null) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val id = "user_pl_${System.currentTimeMillis()}"
+            val entity = PlaylistEntity(
+                id = id,
+                title = trimmed,
+                description = "Created in Nebula",
+                artworkUrl = initialTrack?.artworkUrl,
+                source = "USER",
+                trackCount = if (initialTrack != null) 1 else 0
+            )
+            playlistDao.upsertPlaylist(entity)
+            if (initialTrack != null) {
+                trackDao.upsert(TrackEntity.fromModel(initialTrack))
+                playlistDao.upsertPlaylistTracks(listOf(PlaylistTrackCrossRef(id, initialTrack.id, 0)))
+            }
+            _statusMessage.value = "Created playlist \"$trimmed\""
+        }
+    }
+
     fun downloadTrack(track: Track) {
         offlineDownloadManager.enqueueDownload(track)
         _statusMessage.value = "Queued offline download: ${track.title}"
@@ -564,6 +591,7 @@ class AuraViewModel @Inject constructor(
         viewModelScope.launch {
             val result = spotifySyncManager.syncSpotifyLibrary()
             result.onSuccess { synced ->
+                _spotifyPlaylists.value = synced.playlists
                 _statusMessage.value = "Synced ${synced.savedTracks.size} Spotify tracks & ${synced.playlists.size} playlists"
             }.onFailure {
                 _statusMessage.value = "Spotify sync failed: ${it.message}"

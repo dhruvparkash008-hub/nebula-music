@@ -193,7 +193,7 @@ fun ShinyText(
     durationMs: Int = 2600
 ) {
     val transition = rememberInfiniteTransition(label = "ShinyText")
-    val progress by transition.animateFloat(
+    val progressState = transition.animateFloat(
         initialValue = -0.4f,
         targetValue = 1.4f,
         animationSpec = infiniteRepeatable(
@@ -203,18 +203,25 @@ fun ShinyText(
         label = "ShinySweep"
     )
 
-    val brush = Brush.linearGradient(
-        colorStops = arrayOf(
-            (progress - 0.25f).coerceIn(0f, 1f) to baseColor,
-            progress.coerceIn(0f, 1f) to shineColor,
-            (progress + 0.25f).coerceIn(0f, 1f) to baseColor
-        )
-    )
-
     Text(
         text = text,
-        modifier = modifier,
-        style = style.copy(brush = brush),
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val p = progressState.value
+                val sweepBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        (p - 0.25f).coerceIn(0f, 1f) to baseColor,
+                        p.coerceIn(0f, 1f) to shineColor,
+                        (p + 0.25f).coerceIn(0f, 1f) to baseColor
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f)
+                )
+                drawRect(brush = sweepBrush, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+            },
+        style = style.copy(color = baseColor),
         fontWeight = fontWeight,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis

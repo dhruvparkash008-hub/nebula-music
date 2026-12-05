@@ -15,7 +15,7 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE isLiked = 1 ORDER BY lastPlayedAt DESC")
     fun observeLikedTracks(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE isDownloaded = 1 ORDER BY title ASC")
+    @Query("SELECT * FROM tracks WHERE isDownloaded = 1 AND sourceType != 'LOCAL_FLAC' ORDER BY title ASC")
     fun observeDownloadedTracks(): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE sourceType = 'LOCAL_FLAC' ORDER BY title ASC")

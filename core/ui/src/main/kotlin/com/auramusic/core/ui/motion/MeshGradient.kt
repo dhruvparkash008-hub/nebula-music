@@ -150,13 +150,13 @@ fun MeshGradientBackground(
     }
 
     val colorAnimSpec = tween<Color>(durationMillis = 1200, easing = FastOutSlowInEasing)
-    val c1 by animateColorAsState(targetPalette.primary, colorAnimSpec, label = "MeshC1")
-    val c2 by animateColorAsState(targetPalette.secondary, colorAnimSpec, label = "MeshC2")
-    val c3 by animateColorAsState(targetPalette.tertiary, colorAnimSpec, label = "MeshC3")
-    val c4 by animateColorAsState(targetPalette.quaternary, colorAnimSpec, label = "MeshC4")
+    val c1State = animateColorAsState(targetPalette.primary, colorAnimSpec, label = "MeshC1")
+    val c2State = animateColorAsState(targetPalette.secondary, colorAnimSpec, label = "MeshC2")
+    val c3State = animateColorAsState(targetPalette.tertiary, colorAnimSpec, label = "MeshC3")
+    val c4State = animateColorAsState(targetPalette.quaternary, colorAnimSpec, label = "MeshC4")
 
     val infiniteTransition = rememberInfiniteTransition(label = "MeshDrift")
-    val phase1 by infiniteTransition.animateFloat(
+    val phase1State = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (Math.PI * 2.0).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -165,7 +165,7 @@ fun MeshGradientBackground(
         ),
         label = "Phase1"
     )
-    val phase2 by infiniteTransition.animateFloat(
+    val phase2State = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (Math.PI * 2.0).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -181,6 +181,12 @@ fun MeshGradientBackground(
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
 
+            val phase1 = phase1State.value
+            val phase2 = phase2State.value
+            val c1 = c1State.value
+            val c2 = c2State.value
+            val c3 = c3State.value
+            val c4 = c4State.value
             val maxDim = maxOf(w, h)
 
             val center1 = Offset(

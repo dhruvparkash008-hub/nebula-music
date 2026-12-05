@@ -134,7 +134,7 @@ fun AiHubScreen(
                     )
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AI_QUICK_PROMPTS) { chip ->
+                        items(AI_QUICK_PROMPTS, key = { it }) { chip ->
                             FilterChip(
                                 selected = prompt == chip,
                                 onClick = { prompt = chip },
@@ -253,7 +253,7 @@ fun AiHubScreen(
                     }
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AiProvider.entries) { provider ->
+                        items(AiProvider.entries, key = { it.name }) { provider ->
                             FilterChip(
                                 selected = config.provider == provider,
                                 onClick = {

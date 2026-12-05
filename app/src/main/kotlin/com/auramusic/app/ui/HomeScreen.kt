@@ -243,79 +243,24 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
-        // 1. Header: Greeting on left + Unified Downloads & Cosmic/Google Avatar Capsule on right
+        // 1. Unified Header: Greeting on left + Squircle Downloads & Cosmic/Google Avatar Pill on right
         item(key = "home_header", contentType = "header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = greeting,
-                        fontFamily = AuraFonts.InstrumentSerif,
-                        fontSize = 38.sp,
-                        lineHeight = 42.sp,
-                        color = AuraTheme.colors.textPrimary
-                    )
-                    ShinyText(
-                        text = subtitle,
-                        baseColor = AuraTheme.colors.losslessGold,
-                        shineColor = AuraTheme.colors.textPrimary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                // Uiverse / M3 Expressive Capsule: Downloads (Left) + Avatar (Right)
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    IconButton(
-                        onClick = { showDownloadsSheet = true },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDownward,
-                            contentDescription = "All Downloads",
-                            tint = AuraTheme.colors.textPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .clickable { showAvatarPicker = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val photoUri = uiConfig.customAvatarUri
-                            ?: accountsState.youtubeMusicAccountPhotoUrl?.takeIf { accountsState.youtubeMusicConnected }
-                        if (!photoUri.isNullOrBlank()) {
-                            AuraArtwork(
-                                artworkUrl = photoUri,
-                                contentDescription = "Account Avatar",
-                                cornerRadius = 18.dp,
-                                showSpecularBorder = false,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            CosmicPlanetAvatar(
-                                preset = CosmicAvatarPreset.fromId(uiConfig.cosmicAvatarPreset),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
-            }
+            NebulaTopHeaderBar(
+                title = greeting,
+                subtitle = subtitle,
+                useEditorialSerif = true,
+                showSettingsInPill = false,
+                downloadedTracks = downloadedTracks,
+                currentTrackId = currentTrackId,
+                accountsState = accountsState,
+                uiConfig = uiConfig,
+                onPlayTracks = onPlayTracks,
+                onToggleLike = onToggleLike,
+                onTrackMoreClick = onTrackMoreClick,
+                onOpenSettings = onOpenSettings,
+                onUpdateUiConfig = onUpdateUiConfig,
+                onPickAvatarPhoto = onPickAvatarPhoto
+            )
         }
 
         if (isLoading && quickPicks.isEmpty() && homeFeed.isEmpty()) {
@@ -406,6 +351,25 @@ fun HomeScreen(
 
         // 4. Find Your Mood (Colorful Cards with Looping Mood-Expression Animations)
         item(key = "home_find_mood", contentType = "moods") {
+            val moodTransition = rememberInfiniteTransition(label = "MoodRow")
+            val moodPulseState = moodTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "MoodPulse"
+            )
+            val moodSpinState = moodTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 5200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "MoodSpin"
+            )
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "Find Your Mood",
@@ -422,6 +386,8 @@ fun HomeScreen(
                         AnimatedMoodCard(
                             spec = spec,
                             selected = selectedMood == spec,
+                            pulseProvider = { moodPulseState.value },
+                            spinProvider = { moodSpinState.value },
                             onClick = {
                                 selectedMood = spec
                                 onRefreshFeed(spec.query)
@@ -829,7 +795,8 @@ private fun CompactHomeSongRow(
         AuraArtwork(
             artworkUrl = track.artworkUrl,
             contentDescription = track.title,
-            cornerRadius = 8.dp,
+            cornerRadius = 10.dp,
+            decodeSizePx = 256,
             showSpecularBorder = false,
             modifier = Modifier.size(48.dp)
         )
@@ -865,28 +832,10 @@ private fun CompactHomeSongRow(
 private fun AnimatedMoodCard(
     spec: MoodCardSpec,
     selected: Boolean,
+    pulseProvider: () -> Float,
+    spinProvider: () -> Float,
     onClick: () -> Unit
 ) {
-    val transition = rememberInfiniteTransition(label = "Mood_${spec.name}")
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "MoodPulse"
-    )
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "MoodSpin"
-    )
-
     Box(
         modifier = Modifier
             .width(168.dp)
@@ -907,6 +856,8 @@ private fun AnimatedMoodCard(
                 .size(44.dp)
                 .align(Alignment.TopEnd)
         ) {
+            val pulse = pulseProvider()
+            val spin = spinProvider()
             val w = size.width
             val h = size.height
             val c = Offset(w / 2f, h / 2f)

@@ -18,7 +18,12 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.auramusic.core.audio.automix.AutoMixManager
+import com.auramusic.core.audio.automix.TransitionFilterAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -77,6 +82,9 @@ class AuraPlaybackService : MediaSessionService() {
 
     @Inject
     lateinit var crossfadeEngine: CrossfadeEngine
+
+    @Inject
+    lateinit var autoMixManager: AutoMixManager
 
     @Inject
     lateinit var audioManager: AudioManager
@@ -170,8 +178,8 @@ class AuraPlaybackService : MediaSessionService() {
 
         val cacheDataSourceFactory = audioCacheManager.createCacheDataSourceFactory(resolvingFactory)
 
-        primaryPlayer = createExoPlayer(cacheDataSourceFactory, audioAttributes)
-        secondaryPlayer = createExoPlayer(cacheDataSourceFactory, audioAttributes)
+        primaryPlayer = createExoPlayer(cacheDataSourceFactory, audioAttributes, autoMixManager.primaryProcessor)
+        secondaryPlayer = createExoPlayer(cacheDataSourceFactory, audioAttributes, autoMixManager.secondaryProcessor)
         activePlayer = primaryPlayer
         activePlayer.addListener(playerListener)
 
@@ -231,9 +239,21 @@ class AuraPlaybackService : MediaSessionService() {
 
     private fun createExoPlayer(
         cacheDataSourceFactory: androidx.media3.datasource.DataSource.Factory,
-        audioAttributes: AudioAttributes
+        audioAttributes: AudioAttributes,
+        transitionProcessor: TransitionFilterAudioProcessor
     ): ExoPlayer {
-        return ExoPlayer.Builder(this)
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(transitionProcessor))
+                    .build()
+            }
+        }
+        return ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory))
@@ -257,6 +277,7 @@ class AuraPlaybackService : MediaSessionService() {
         val localUri = track.localUri?.takeIf { it.isNotBlank() }
         if (localUri != null) {
             audioOutputMonitor.updatePlaybackFormat(track, latestConfig)
+            autoMixManager.scheduleAnalysis(track.id, localUri, track.durationMs)
             return dataSpec.buildUpon()
                 .setUri(Uri.parse(localUri))
                 .setKey(track.id)
@@ -265,9 +286,12 @@ class AuraPlaybackService : MediaSessionService() {
 
         val resolved = runBlocking(Dispatchers.IO) {
             val quality = networkQualityResolver.currentQuality()
-            streamResolver.resolveStream(track, quality)
-        }
+            kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                streamResolver.resolveStream(track, quality)
+            }
+        } ?: throw IOException("Stream resolution timed out for id=${track.id}")
         trackQueueRegistry.setResolvedStream(track.id, resolved)
+        autoMixManager.scheduleAnalysis(track.id, resolved.uri, track.durationMs)
 
         audioOutputMonitor.updatePlaybackFormat(
             track = track,

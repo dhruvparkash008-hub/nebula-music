@@ -22,6 +22,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -39,7 +45,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auramusic.core.model.ConnectedAccountsState
 import com.auramusic.core.model.Playlist
+import com.auramusic.core.model.Track
+import com.auramusic.core.model.UiCustomizationConfig
 import com.auramusic.core.ui.components.PlaylistHeroCard
 import com.auramusic.core.ui.glass.GlassCardSurface
 import com.auramusic.core.ui.motion.springPressScale
@@ -63,13 +72,39 @@ private val EXPLORE_GENRES = listOf(
 fun ExploreScreen(
     charts: List<Playlist>,
     echoBrainEnabled: Boolean,
+    downloadedTracks: List<Track>,
+    currentTrackId: String?,
+    accountsState: ConnectedAccountsState,
+    uiConfig: UiCustomizationConfig,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onToggleLike: (Track) -> Unit,
+    onTrackMoreClick: (Track) -> Unit,
     onOpenAiHub: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onUpdateUiConfig: (UiCustomizationConfig) -> Unit,
+    onPickAvatarPhoto: () -> Unit,
     onEchoFindClick: () -> Unit,
     onMoodClick: (String) -> Unit,
     onPlaylistClick: (Playlist) -> Unit,
     bottomInsetPadding: PaddingValues,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onScrollDirectionChanged: (Boolean) -> Unit = {}
 ) {
+    val listState = rememberLazyListState()
+    var lastIndex by remember { mutableIntStateOf(0) }
+    var lastOffset by remember { mutableIntStateOf(0) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                val scrollingDown = if (index != lastIndex) index > lastIndex else offset > lastOffset + 12
+                val scrollingUp = if (index != lastIndex) index < lastIndex else offset < lastOffset - 12
+                if (scrollingDown) onScrollDirectionChanged(true)
+                else if (scrollingUp || (index == 0 && offset == 0)) onScrollDirectionChanged(false)
+                lastIndex = index
+                lastOffset = offset
+            }
+    }
+
     val pulse by rememberInfiniteTransition(label = "MandalaPulse").animateFloat(
         initialValue = 0.65f,
         targetValue = 1.0f,
@@ -81,6 +116,7 @@ fun ExploreScreen(
     )
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
@@ -91,25 +127,26 @@ fun ExploreScreen(
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         item(key = "explore_header") {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text(
-                    text = "Explore",
-                    fontFamily = AuraFonts.InstrumentSerif,
-                    fontSize = 38.sp,
-                    lineHeight = 42.sp,
-                    color = AuraTheme.colors.textPrimary
-                )
-                ShinyText(
-                    text = "Echo Find • AI Brain • Charts • Desi & Global",
-                    baseColor = AuraTheme.colors.losslessGold,
-                    shineColor = AuraTheme.colors.textPrimary,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+            NebulaTopHeaderBar(
+                title = "Explore",
+                subtitle = "Nebula Find • AI Hub • Charts • Desi & Global",
+                useEditorialSerif = true,
+                showSettingsInPill = false,
+                downloadedTracks = downloadedTracks,
+                currentTrackId = currentTrackId,
+                accountsState = accountsState,
+                uiConfig = uiConfig,
+                onPlayTracks = onPlayTracks,
+                onToggleLike = onToggleLike,
+                onTrackMoreClick = onTrackMoreClick,
+                onOpenSettings = onOpenSettings,
+                onUpdateUiConfig = onUpdateUiConfig,
+                onPickAvatarPhoto = onPickAvatarPhoto
+            )
         }
 
-        // Echo Find Mandala + AI Hub Duo Cards
-        item(key = "explore_echo_ai") {
+        // Nebula Find + AI Hub Duo Cards
+        item(key = "explore_nebula_ai") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -137,13 +174,13 @@ fun ExploreScreen(
                             }
                             Icon(
                                 imageVector = Icons.Rounded.Mic,
-                                contentDescription = "Echo Find",
+                                contentDescription = "Nebula Find",
                                 tint = AuraTheme.colors.losslessGold,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                         Text(
-                            text = "Echo Find",
+                            text = "Nebula Find",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = AuraTheme.colors.textPrimary
@@ -183,7 +220,7 @@ fun ExploreScreen(
                             color = AuraTheme.colors.textPrimary
                         )
                         Text(
-                            text = if (echoBrainEnabled) "Echo Brain active" else "Mixes & Automix",
+                            text = if (echoBrainEnabled) "Nebula AI active" else "Mixes & Automix",
                             style = MaterialTheme.typography.bodySmall,
                             color = AuraTheme.colors.textSecondary
                         )

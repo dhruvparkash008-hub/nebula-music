@@ -17,18 +17,26 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
+import com.auramusic.core.ui.motion.DotMatrixRevealContainer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -57,6 +66,7 @@ import com.auramusic.app.ui.ExploreScreen
 import com.auramusic.app.ui.HomeScreen
 import com.auramusic.app.ui.LibraryScreen
 import com.auramusic.app.ui.NowPlayingSheet
+import com.auramusic.app.ui.ProgressiveTopBlurOverlay
 import com.auramusic.app.ui.SearchScreen
 import com.auramusic.app.ui.SettingsScreen
 import com.auramusic.app.ui.StatsForNerdsSheet
@@ -151,7 +161,6 @@ private fun AuraRootScreen(
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
-    val positionMs by viewModel.positionMs.collectAsStateWithLifecycle()
     val durationMs by viewModel.durationMs.collectAsStateWithLifecycle()
     val audioInfo by viewModel.audioInfo.collectAsStateWithLifecycle()
     val shuffleEnabled by viewModel.shuffleEnabled.collectAsStateWithLifecycle()
@@ -194,12 +203,10 @@ private fun AuraRootScreen(
     var trackOptionsTarget by remember { mutableStateOf<Track?>(null) }
     var statsForNerdsTarget by remember { mutableStateOf<Track?>(null) }
     val artistPhotos by viewModel.artistPhotos.collectAsStateWithLifecycle()
+    val spotifyPlaylists by viewModel.spotifyPlaylists.collectAsStateWithLifecycle()
     val hazeState = remember { HazeState() }
     val appBackdrop = rememberLayerBackdrop()
     val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
-    var galaxyTouchOrigin by remember { mutableStateOf(Offset.Zero) }
-    val galaxyTouchPulse = remember { Animatable(0f) }
 
     // System Back navigation
     BackHandler(
@@ -316,40 +323,37 @@ private fun AuraRootScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(AuraTheme.colors.background)
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val activePointer = event.changes.firstOrNull { it.pressed }
-                            if (activePointer != null) {
-                                galaxyTouchOrigin = activePointer.position
-                                coroutineScope.launch {
-                                    galaxyTouchPulse.snapTo(1f)
-                                }
-                            } else if (galaxyTouchPulse.value > 0f && !galaxyTouchPulse.isRunning) {
-                                coroutineScope.launch {
-                                    galaxyTouchPulse.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(appBackdrop)
-                    .hazeSource(state = hazeState)
+                modifier = Modifier.fillMaxSize()
             ) {
                 ShaderGradientPaisleyBackdrop(
-                    useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY,
-                    touchOrigin = galaxyTouchOrigin,
-                    touchPulse = galaxyTouchPulse.value
+                    useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY
                 )
-                when (overlayScreen) {
+                AnimatedContent(
+                    targetState = overlayScreen to selectedTab,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(appBackdrop)
+                        .hazeSource(state = hazeState),
+                    transitionSpec = {
+                        val (_, oldTab) = initialState
+                        val (newOverlay, newTab) = targetState
+                        if (newOverlay != OverlayScreen.NONE || initialState.first != OverlayScreen.NONE) {
+                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))) togetherWith
+                                (fadeOut(tween(160)) + scaleOut(targetScale = 0.98f))
+                        } else {
+                            val dir = if (newTab.ordinal >= oldTab.ordinal) 1 else -1
+                            (slideInHorizontally(
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                            ) { fullWidth -> (fullWidth * 0.14f * dir).toInt() } + fadeIn(tween(200)) + scaleIn(initialScale = 0.98f)) togetherWith
+                                (slideOutHorizontally(tween(160)) { fullWidth -> (-fullWidth * 0.10f * dir).toInt() } + fadeOut(tween(150)))
+                        }
+                    },
+                    label = "nebulaPageMorph"
+                ) { (activeOverlay, activeTab) ->
+                    DotMatrixRevealContainer(revealKey = activeOverlay to activeTab) {
+                        when (activeOverlay) {
                 OverlayScreen.SETTINGS -> SettingsScreen(
                     soundConfig = soundConfig,
                     uiConfig = uiConfig,
@@ -399,7 +403,7 @@ private fun AuraRootScreen(
                     bottomInsetPadding = bottomOverlayPadding
                 )
 
-                OverlayScreen.NONE -> when (selectedTab) {
+                OverlayScreen.NONE -> when (activeTab) {
                     AuraNavTab.HOME -> HomeScreen(
                         homeFeed = homeFeed,
                         quickPicks = quickPicks,
@@ -456,16 +460,30 @@ private fun AuraRootScreen(
                     AuraNavTab.EXPLORE -> ExploreScreen(
                         charts = exploreCharts,
                         echoBrainEnabled = integrationsConfig.echoBrainEnabled,
+                        downloadedTracks = downloadedTracks,
+                        currentTrackId = currentTrack?.id,
+                        accountsState = accountsState,
+                        uiConfig = uiConfig,
+                        onPlayTracks = viewModel::playTracks,
+                        onToggleLike = viewModel::toggleLike,
+                        onTrackMoreClick = { trackOptionsTarget = it },
                         onOpenAiHub = { overlayScreen = OverlayScreen.AI_HUB },
+                        onOpenSettings = { overlayScreen = OverlayScreen.SETTINGS },
+                        onUpdateUiConfig = { newCfg -> viewModel.updateUiCustomization { newCfg } },
+                        onPickAvatarPhoto = {
+                            avatarPhotoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
                         onEchoFindClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                 putExtra(
                                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                                 )
                                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Sing, hum, or speak a song name")
                             }
-                            runCatching { echoFindLauncher.launch(intent) }
+                            runCatching { echoFindLauncher.launch(speechIntent) }
                         },
                         onMoodClick = { mood ->
                             viewModel.updateSearchQuery("$mood music")
@@ -477,7 +495,12 @@ private fun AuraRootScreen(
                                 viewModel.playTracks(playlist.tracks, 0)
                             }
                         },
-                        bottomInsetPadding = bottomOverlayPadding
+                        bottomInsetPadding = bottomOverlayPadding,
+                        onScrollDirectionChanged = { scrollingDown ->
+                            if (uiConfig.collapsibleBottomBar) {
+                                isBottomBarCollapsed = scrollingDown
+                            }
+                        }
                     )
 
                     AuraNavTab.LIBRARY -> LibraryScreen(
@@ -485,6 +508,10 @@ private fun AuraRootScreen(
                         downloadedTracks = downloadedTracks,
                         likedTracks = likedTracks,
                         playlists = playlists,
+                        prebuiltPlaylists = (homeFeed + exploreCharts).distinctBy { it.id },
+                        spotifyPlaylists = spotifyPlaylists,
+                        accountsState = accountsState,
+                        uiConfig = uiConfig,
                         currentTrackId = currentTrack?.id,
                         onScanLocal = {
                             val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -495,69 +522,81 @@ private fun AuraRootScreen(
                             localAudioPermissionLauncher.launch(arrayOf(perm))
                         },
                         onOpenSettings = { overlayScreen = OverlayScreen.SETTINGS },
+                        onCreatePlaylist = { title -> viewModel.createPlaylist(title) },
+                        onUpdateUiConfig = { newCfg -> viewModel.updateUiCustomization { newCfg } },
+                        onPickAvatarPhoto = {
+                            avatarPhotoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
                         onPlayTracks = viewModel::playTracks,
                         onToggleLike = viewModel::toggleLike,
                         onTrackMoreClick = { trackOptionsTarget = it },
-                        bottomInsetPadding = bottomOverlayPadding
+                        bottomInsetPadding = bottomOverlayPadding,
+                        onScrollDirectionChanged = { scrollingDown ->
+                            if (uiConfig.collapsibleBottomBar) {
+                                isBottomBarCollapsed = scrollingDown
+                            }
+                        }
                     )
                 }
+                        }
+                    }
+                }
             }
-        }
+
+        ProgressiveTopBlurOverlay(
+            enabled = uiConfig.progressiveTopBlur && overlayScreen == OverlayScreen.NONE,
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         val showCollapsedDock = isBottomBarCollapsed &&
             uiConfig.collapsibleBottomBar &&
             overlayScreen == OverlayScreen.NONE
 
-        AnimatedContent(
-            targetState = showCollapsedDock,
-            transitionSpec = {
-                fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-            },
-            label = "nebulaDockMorph",
+        val collapseAnim by animateFloatAsState(
+            targetValue = if (showCollapsedDock) 1f else 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "nebulaDockMorph"
+        )
+
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) { collapsed ->
-            if (collapsed) {
-                NebulaCollapsedDockRow(
-                    track = currentTrack,
-                    isPlaying = isPlaying,
-                    selectedTab = selectedTab,
-                    hazeState = hazeState,
-                    onSelectTab = { tab ->
-                        selectedTab = tab
-                        isBottomBarCollapsed = false
-                    },
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onExpandPlayer = {
-                        if (currentTrack != null) showNowPlaying = true else isBottomBarCollapsed = false
-                    }
-                )
-            } else {
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            if (collapseAnim < 0.5f) {
+                val expandedAlpha = (1f - collapseAnim * 2f).coerceIn(0f, 1f)
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = expandedAlpha
+                            translationY = collapseAnim * 20f
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     currentTrack?.let { track ->
-                        val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                        FloatingMiniPlayer(
+                        MiniPlayerProgressSlot(
                             track = track,
                             isPlaying = isPlaying,
-                            progress = progress,
+                            durationMs = durationMs,
+                            positionMsFlow = viewModel.positionMs,
+                            outputDeviceName = audioInfo.outputDeviceName,
                             hazeState = hazeState,
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onSkipNext = viewModel::skipNext,
-                            onExpand = { showNowPlaying = true },
-                            isCollapsed = false,
-                            positionMs = positionMs,
-                            durationMs = durationMs,
-                            outputDeviceName = audioInfo.outputDeviceName,
                             onSkipPrevious = viewModel::skipPrevious,
+                            onExpand = { showNowPlaying = true },
                             onToggleLike = { viewModel.toggleLike(track) },
-                            onSeekTo = viewModel::seekTo,
-                            modifier = Modifier.padding(bottom = 10.dp)
+                            onSeekTo = viewModel::seekTo
                         )
                     }
 
@@ -573,6 +612,33 @@ private fun AuraRootScreen(
                             onExpandClick = { isBottomBarCollapsed = false }
                         )
                     }
+                }
+            } else {
+                val collapsedAlpha = (collapseAnim * 2f - 1f).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = collapsedAlpha
+                            translationY = (1f - collapseAnim) * 16f
+                        }
+                ) {
+                    NebulaCollapsedDockRow(
+                        track = currentTrack,
+                        isPlaying = isPlaying,
+                        selectedTab = selectedTab,
+                        hazeState = hazeState,
+                        onSelectTab = { tab ->
+                            selectedTab = tab
+                            isBottomBarCollapsed = false
+                        },
+                        onExpandDock = { isBottomBarCollapsed = false },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipNext = viewModel::skipNext,
+                        onExpandPlayer = {
+                            if (currentTrack != null) showNowPlaying = true else isBottomBarCollapsed = false
+                        }
+                    )
                 }
             }
         }
@@ -595,7 +661,7 @@ private fun AuraRootScreen(
                     queue = queue,
                     canvasUrl = canvasUrl,
                     isPlaying = isPlaying,
-                    positionMs = positionMs,
+                    positionMsFlow = viewModel.positionMs,
                     durationMs = durationMs,
                     audioInfo = audioInfo,
                     lyrics = lyrics,
@@ -648,4 +714,40 @@ private fun AuraRootScreen(
         }
         }
     }
+}
+
+@Composable
+private fun MiniPlayerProgressSlot(
+    track: Track,
+    isPlaying: Boolean,
+    durationMs: Long,
+    positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
+    outputDeviceName: String,
+    hazeState: HazeState,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onExpand: () -> Unit,
+    onToggleLike: () -> Unit,
+    onSeekTo: (Long) -> Unit
+) {
+    val livePos by positionMsFlow.collectAsStateWithLifecycle()
+    val progress = if (durationMs > 0L) (livePos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    FloatingMiniPlayer(
+        track = track,
+        isPlaying = isPlaying,
+        progress = progress,
+        hazeState = hazeState,
+        onTogglePlayPause = onTogglePlayPause,
+        onSkipNext = onSkipNext,
+        onExpand = onExpand,
+        isCollapsed = false,
+        positionMs = livePos,
+        durationMs = durationMs,
+        outputDeviceName = outputDeviceName,
+        onSkipPrevious = onSkipPrevious,
+        onToggleLike = onToggleLike,
+        onSeekTo = onSeekTo,
+        modifier = Modifier.padding(bottom = 10.dp)
+    )
 }

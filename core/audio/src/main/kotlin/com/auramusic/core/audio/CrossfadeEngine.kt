@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.auramusic.core.audio.automix.AutoMixManager
+import com.auramusic.core.audio.automix.TempoMatcher
+import com.auramusic.core.audio.automix.TransitionPlan
 import javax.inject.Inject
 import kotlin.math.PI
 import kotlin.math.cos
@@ -21,13 +24,13 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Apple-style Real DJ Automix & Equal-Power Crossfade Engine.
- * Supports:
- * - Standard equal-power (`cos`/`sin`) crossfading when `crossfadeSeconds > 0f`
- * - Smart DJ Automix mode: phrase-aware cueing, S-curve + equal-power bass-swap
- *   handoff, and live transition phase telemetry (`isAutomixing`, `automixPhaseLabel`).
+ * Apple-style Real DJ AutoMix & Equal-Power Crossfade Engine.
+ * Coordinates [AutoMixManager] offline DSP analysis, [TempoMatcher] pitch-preserving tempo lock,
+ * real-time SVF bass-swap filtering, and equal-power (`cos`/`sin`) dual-deck crossfading.
  */
-class CrossfadeEngine @Inject constructor() {
+class CrossfadeEngine @Inject constructor(
+    private val autoMixManager: AutoMixManager
+) {
 
     private var activePlayer: ExoPlayer? = null
     private var standbyPlayer: ExoPlayer? = null
@@ -159,8 +162,20 @@ class CrossfadeEngine @Inject constructor() {
         val allItems = List<MediaItem>(outgoing.mediaItemCount) { idx ->
             outgoing.getMediaItemAt(idx)
         }
-        // Apple-style smart cue: skip leading silence/intro tail on longer tracks when Automix is active
-        val incomingCueMs = if (automixEnabled && outgoing.duration > 90_000L) 1_500L else 0L
+        val outgoingId = outgoing.currentMediaItem?.mediaId
+        val incomingId = allItems.getOrNull(nextIndex)?.mediaId
+        val plan: TransitionPlan = if (automixEnabled) {
+            autoMixManager.planTransition(outgoingId, incomingId, outgoing.duration, crossfadeSeconds)
+        } else {
+            autoMixManager.planTransition(null, null, outgoing.duration, crossfadeSeconds)
+        }
+        val incomingCueMs = if (automixEnabled && outgoing.duration > 90_000L) {
+            (plan.incomingStartSec * 1000f).toLong().coerceAtLeast(1_500L)
+        } else 0L
+
+        val isOutgoingPrimary = outgoing.audioSessionId == activePlayer?.audioSessionId
+        val outProc = autoMixManager.processorFor(isOutgoingPrimary)
+        val inProc = autoMixManager.processorFor(!isOutgoingPrimary)
 
         incoming.apply {
             stop()
@@ -170,6 +185,9 @@ class CrossfadeEngine @Inject constructor() {
             skipSilenceEnabled = outgoing.skipSilenceEnabled
             volume = 0f
             setMediaItems(allItems, nextIndex, incomingCueMs)
+            if (automixEnabled) {
+                TempoMatcher.applyTempoMatch(this, plan.targetStretchRatio)
+            }
             prepare()
             playWhenReady = true
         }
@@ -188,15 +206,15 @@ class CrossfadeEngine @Inject constructor() {
                 val t = (elapsed.toFloat() / fadeDurationMs.toFloat()).coerceIn(0f, 1f)
 
                 if (automixEnabled) {
-                    // 3-phase Apple-style DJ transition:
-                    // 0.00..0.38: Cueing (incoming glides in gently, outgoing holds groove)
-                    // 0.38..0.65: Bass Swap (punchy equal-power crossover at midpoint)
-                    // 0.65..1.00: Blending (outgoing tails out smoothly, incoming takes 100%)
-                    _automixPhaseLabel.value = when {
-                        t < 0.38f -> "DJ Automix • Cueing"
-                        t < 0.65f -> "DJ Automix • Bass Swap"
-                        else -> "DJ Automix • Blending"
-                    }
+                    autoMixManager.applyTransitionFrame(
+                        plan = plan,
+                        progress = t,
+                        outgoingPlayer = outgoing,
+                        incomingPlayer = incoming,
+                        outgoingProcessor = outProc,
+                        incomingProcessor = inProc
+                    )
+                    _automixPhaseLabel.value = autoMixManager.telemetry.value.phaseLabel
                     // Smootherstep S-curve mapped into equal-power angle
                     val s = t * t * t * (t * (t * 6f - 15f) + 10f)
                     val angle = s * (PI / 2.0)
@@ -217,6 +235,7 @@ class CrossfadeEngine @Inject constructor() {
             outgoing.clearMediaItems()
             outgoing.volume = 0f
             incoming.volume = 1f
+            autoMixManager.resetAfterTransition(outgoing, incoming)
 
             activePlayer = incoming
             standbyPlayer = outgoing
