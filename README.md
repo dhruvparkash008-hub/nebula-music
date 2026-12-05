@@ -120,7 +120,7 @@ Contributions, bug reports, and UI/DSP improvements are welcome:
 
 ## License
 
-No `LICENSE` file is currently present in the repository. Until a license is explicitly added by the repository owner, all standard copyright defaults apply.
+Nebula Music is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for full terms.
 
 ---
 
