@@ -52,8 +52,33 @@ import com.auramusic.core.ui.theme.AuraTypographyTokens
 import kotlinx.coroutines.launch
 
 /**
+ * Centralized Nebula motion tokens (durations & Apple-calibrated spring presets).
+ */
+object NebulaMotion {
+    const val MICRO_MS = 140
+    const val CONTROL_MS = 200
+    const val SHEET_MS = 300
+    const val PAGE_MS = 360
+
+    fun <T> snappySpring() = spring<T>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium
+    )
+
+    fun <T> gentleSpring() = spring<T>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+
+    fun <T> releaseSpring() = spring<T>(
+        dampingRatio = Spring.DampingRatioLowBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+}
+
+/**
  * Tactile Apple Music–style card/button press scale driven by [interactionSource].
- * Uses [graphicsLayer] to avoid relayout or recomposition during 120Hz spring motion.
+ * Reads [scaleState.value] inside [graphicsLayer] so pressing never recomposes children.
  */
 fun Modifier.springPressScale(
     interactionSource: InteractionSource,
@@ -61,17 +86,15 @@ fun Modifier.springPressScale(
     enabled: Boolean = true
 ): Modifier = composed {
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (enabled && isPressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = NebulaMotion.snappySpring(),
         label = "SpringPressScale"
     )
     this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+        val s = scaleState.value
+        scaleX = s
+        scaleY = s
     }
 }
 

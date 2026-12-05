@@ -17,8 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.auramusic.core.ui.components.NebulaEmptyState
+import com.auramusic.core.ui.components.NebulaLoadingIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -58,6 +64,8 @@ fun SearchScreen(
     bottomInsetPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -92,9 +100,24 @@ fun SearchScreen(
                         tint = AuraTheme.colors.losslessGold
                     )
                 },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = AuraTheme.colors.textSecondary
+                            )
+                        }
+                    }
+                },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                keyboardActions = KeyboardActions(onSearch = {
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                    onSearch()
+                }),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Color.Transparent,
                     unfocusedBorderColor = Color.Transparent,
@@ -129,14 +152,15 @@ fun SearchScreen(
         }
 
         if (isSearching) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = AuraTheme.colors.accent)
-            }
+            NebulaLoadingIndicator(label = "Searching Nebula...")
+        } else if (results.isEmpty() && query.isNotBlank()) {
+            NebulaEmptyState(
+                icon = Icons.Rounded.MusicNote,
+                title = "No tracks found",
+                subtitle = "Try another song title, artist, or local FLAC track.",
+                actionLabel = "Clear search",
+                onAction = { onQueryChange("") }
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),

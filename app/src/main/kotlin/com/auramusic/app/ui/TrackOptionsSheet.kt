@@ -1,6 +1,9 @@
 package com.auramusic.app.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.auramusic.core.ui.motion.springPressScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -182,8 +185,10 @@ private fun OptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 13.dp, horizontal = 4.dp),
+            .sizeIn(minHeight = 48.dp)
+            .clip(RoundedCornerShape(AuraTheme.radius.chip))
+            .springPressScale(pressedScale = 0.98f, onClick = onClick)
+            .padding(vertical = 13.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {

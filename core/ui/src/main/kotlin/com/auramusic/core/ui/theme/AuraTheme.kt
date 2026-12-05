@@ -388,6 +388,28 @@ fun AuraTheme(
     }
 }
 
+@Immutable
+object AuraSpacingTokens {
+    val xxs = androidx.compose.ui.unit.Dp(2f)
+    val xs = androidx.compose.ui.unit.Dp(4f)
+    val sm = androidx.compose.ui.unit.Dp(8f)
+    val md = androidx.compose.ui.unit.Dp(12f)
+    val lg = androidx.compose.ui.unit.Dp(16f)
+    val xl = androidx.compose.ui.unit.Dp(20f)
+    val xxl = androidx.compose.ui.unit.Dp(24f)
+    val section = androidx.compose.ui.unit.Dp(28f)
+}
+
+@Immutable
+object AuraRadiusTokens {
+    val chip = androidx.compose.ui.unit.Dp(12f)
+    val artwork = androidx.compose.ui.unit.Dp(14f)
+    val card = androidx.compose.ui.unit.Dp(18f)
+    val sheet = androidx.compose.ui.unit.Dp(26f)
+    val dock = androidx.compose.ui.unit.Dp(24f)
+    val pill = androidx.compose.ui.unit.Dp(50f)
+}
+
 object AuraTheme {
     val colors: AuraColors
         @Composable
@@ -399,4 +421,10 @@ object AuraTheme {
 
     val typographyTokens: AuraTypographyTokens
         get() = AuraTypographyTokens
+
+    val spacing: AuraSpacingTokens
+        get() = AuraSpacingTokens
+
+    val radius: AuraRadiusTokens
+        get() = AuraRadiusTokens
 }
