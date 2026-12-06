@@ -54,6 +54,18 @@ import kotlinx.coroutines.launch
 /**
  * Centralized Nebula motion tokens (durations & Apple-calibrated spring presets).
  */
+@Composable
+fun rememberReduceMotion(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(context) {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) == 0f
+    }
+}
+
 object NebulaMotion {
     const val MICRO_MS = 140
     const val CONTROL_MS = 200

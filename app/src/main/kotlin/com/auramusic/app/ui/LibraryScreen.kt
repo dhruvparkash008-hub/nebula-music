@@ -625,10 +625,13 @@ private fun LibraryFolderSquircle(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    GlassCardSurface(
-        shape = RoundedCornerShape(20.dp),
-        tintColor = AuraTheme.colors.surfaceCard.copy(alpha = 0.65f),
-        modifier = modifier.springPressScale(pressedScale = 0.96f, onClick = onClick)
+    val folderShape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = modifier
+            .clip(folderShape)
+            .background(AuraTheme.colors.surfaceCardElevated)
+            .border(1.dp, AuraTheme.colors.dividerSubtle, folderShape)
+            .springPressScale(pressedScale = 0.96f, onClick = onClick)
     ) {
         Row(
             modifier = Modifier

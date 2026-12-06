@@ -186,8 +186,8 @@ fun SettingsRow(
         ) {
             when {
                 iconContent != null -> iconContent()
-                icon != null        -> Icon(imageVector = icon, contentDescription = null, tint = AuraGold.copy(alpha = alpha), modifier = Modifier.size(ICON_SIZE))
-                iconPainter != null -> Icon(painter = iconPainter, contentDescription = null, tint = AuraGold.copy(alpha = alpha), modifier = Modifier.size(ICON_SIZE))
+                icon != null        -> Icon(imageVector = icon, contentDescription = null, tint = com.auramusic.core.ui.theme.AuraTheme.colors.losslessGold.copy(alpha = alpha), modifier = Modifier.size(ICON_SIZE))
+                iconPainter != null -> Icon(painter = iconPainter, contentDescription = null, tint = com.auramusic.core.ui.theme.AuraTheme.colors.losslessGold.copy(alpha = alpha), modifier = Modifier.size(ICON_SIZE))
                 else                -> Spacer(Modifier.size(ICON_SIZE))
             }
         }

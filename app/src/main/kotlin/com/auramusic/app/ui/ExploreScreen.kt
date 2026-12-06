@@ -7,6 +7,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -105,15 +108,20 @@ fun ExploreScreen(
             }
     }
 
-    val pulseState = rememberInfiniteTransition(label = "MandalaPulse").animateFloat(
-        initialValue = 0.65f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "Pulse"
-    )
+    val reduceMotion = com.auramusic.core.ui.motion.rememberReduceMotion()
+    val pulseState = if (reduceMotion) {
+        null
+    } else {
+        rememberInfiniteTransition(label = "MandalaPulse").animateFloat(
+            initialValue = 0.65f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1800, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "Pulse"
+        )
+    }
 
     LazyColumn(
         state = listState,
@@ -169,7 +177,7 @@ fun ExploreScreen(
                         Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                             val ringColor = AuraTheme.colors.losslessGold
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                val p = pulseState.value
+                                val p = pulseState?.value ?: 0.85f
                                 drawCircle(color = ringColor.copy(alpha = 0.28f * p), radius = size.minDimension * 0.50f, style = Stroke(1.5.dp.toPx()))
                                 drawCircle(color = ringColor.copy(alpha = 0.45f), radius = size.minDimension * 0.34f, style = Stroke(1.2.dp.toPx()))
                             }
@@ -280,12 +288,14 @@ fun ExploreScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { (label, color) ->
-                            GlassCardSurface(
-                                shape = RoundedCornerShape(radius),
-                                tintColor = color.copy(alpha = 0.14f),
+                            val cardShape = RoundedCornerShape(radius)
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(70.dp)
+                                    .clip(cardShape)
+                                    .background(color.copy(alpha = 0.14f))
+                                    .border(1.dp, color.copy(alpha = 0.28f), cardShape)
                                     .spotlightCard(cornerRadius = radius, spotlightColor = color)
                                     .springPressScale(pressedScale = 0.96f) { onMoodClick(label) }
                             ) {

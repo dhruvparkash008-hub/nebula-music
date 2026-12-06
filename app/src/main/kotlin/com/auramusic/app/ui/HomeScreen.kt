@@ -359,25 +359,33 @@ fun HomeScreen(
 
         // 4. Find Your Mood (Colorful Cards with Looping Mood-Expression Animations)
         item(key = "home_find_mood", contentType = "moods") {
-            val moodTransition = rememberInfiniteTransition(label = "MoodRow")
-            val moodPulseState = moodTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "MoodPulse"
-            )
-            val moodSpinState = moodTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 5200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "MoodSpin"
-            )
+            val reduceMotion = com.auramusic.core.ui.motion.rememberReduceMotion()
+            val moodPulseState: androidx.compose.runtime.State<Float>?
+            val moodSpinState: androidx.compose.runtime.State<Float>?
+            if (reduceMotion) {
+                moodPulseState = null
+                moodSpinState = null
+            } else {
+                val moodTransition = rememberInfiniteTransition(label = "MoodRow")
+                moodPulseState = moodTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "MoodPulse"
+                )
+                moodSpinState = moodTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 5200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "MoodSpin"
+                )
+            }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "Find Your Mood",
@@ -394,8 +402,8 @@ fun HomeScreen(
                         AnimatedMoodCard(
                             spec = spec,
                             selected = selectedMood == spec,
-                            pulseProvider = { moodPulseState.value },
-                            spinProvider = { moodSpinState.value },
+                            pulseProvider = { moodPulseState?.value ?: 0.5f },
+                            spinProvider = { moodSpinState?.value ?: 0f },
                             cardWidth = moodCardWidth,
                             onClick = {
                                 selectedMood = spec

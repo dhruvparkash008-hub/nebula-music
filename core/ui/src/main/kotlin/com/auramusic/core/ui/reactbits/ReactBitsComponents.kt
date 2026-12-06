@@ -4,7 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -75,13 +75,13 @@ fun ElasticScrubber(
     var dragFraction by remember { mutableFloatStateOf(value.coerceIn(0f, 1f)) }
     val overshoot = remember { Animatable(0f) }
 
-    val thickness by animateDpAsState(
-        targetValue = if (isDragging) activeThickness else restThickness,
+    val thicknessScaleState = animateFloatAsState(
+        targetValue = if (isDragging) (activeThickness / restThickness).coerceAtLeast(1f) else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "ElasticThickness"
+        label = "ElasticThicknessScale"
     )
 
     val displayFraction = if (isDragging) dragFraction else value.coerceIn(0f, 1f)
@@ -153,8 +153,9 @@ fun ElasticScrubber(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(thickness)
+                .height(restThickness)
                 .graphicsLayer {
+                    scaleY = thicknessScaleState.value
                     translationX = overshoot.value
                 }
         ) {
@@ -192,16 +193,21 @@ fun ShinyText(
     maxLines: Int = 1,
     durationMs: Int = 2600
 ) {
-    val transition = rememberInfiniteTransition(label = "ShinyText")
-    val progressState = transition.animateFloat(
-        initialValue = -0.4f,
-        targetValue = 1.4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = durationMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ShinySweep"
-    )
+    val reduceMotion = com.auramusic.core.ui.motion.rememberReduceMotion()
+    val progressState = if (reduceMotion) {
+        null
+    } else {
+        val transition = rememberInfiniteTransition(label = "ShinyText")
+        transition.animateFloat(
+            initialValue = -0.4f,
+            targetValue = 1.4f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = durationMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ShinySweep"
+        )
+    }
 
     Text(
         text = text,
@@ -209,7 +215,7 @@ fun ShinyText(
             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                val p = progressState.value
+                val p = progressState?.value ?: return@drawWithContent
                 val sweepBrush = Brush.linearGradient(
                     colorStops = arrayOf(
                         (p - 0.25f).coerceIn(0f, 1f) to baseColor,

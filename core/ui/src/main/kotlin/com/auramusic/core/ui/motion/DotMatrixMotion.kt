@@ -159,7 +159,8 @@ fun DotMatrixEqualizer(
     modifier: Modifier = Modifier,
     size: Dp = 18.dp
 ) {
-    val phaseState = if (isPlaying) {
+    val reduceMotion = rememberReduceMotion()
+    val phaseState = if (isPlaying && !reduceMotion) {
         rememberInfiniteTransition(label = "DotMatrixEq").animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),

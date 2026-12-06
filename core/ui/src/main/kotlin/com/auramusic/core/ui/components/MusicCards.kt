@@ -2,7 +2,6 @@ package com.auramusic.core.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +12,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import kotlin.math.abs
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -482,18 +484,29 @@ fun FloatingMiniPlayer(
                 )
                 .springPressScale(interactionSource = interactionSource, pressedScale = 0.98f)
                 .pointerInput(onExpand, onSkipNext, onSkipPrevious) {
-                    var totalDragY = 0f
-                    var totalDragX = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            totalDragY = 0f
-                            totalDragX = 0f
-                        },
-                        onVerticalDrag = { _, dragAmount -> totalDragY += dragAmount },
-                        onDragEnd = {
-                            if (totalDragY < -28f) onExpand()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var dragging = false
+                        drag(down.id) { change ->
+                            val dx = change.position.x - change.previousPosition.x
+                            val dy = change.position.y - change.previousPosition.y
+                            totalDx += dx
+                            totalDy += dy
+                            if (!dragging && (abs(totalDx) > viewConfiguration.touchSlop || abs(totalDy) > viewConfiguration.touchSlop)) {
+                                dragging = true
+                            }
+                            if (dragging) change.consume()
                         }
-                    )
+                        if (dragging) {
+                            if (abs(totalDy) >= abs(totalDx) && totalDy < -28f) {
+                                onExpand()
+                            } else if (abs(totalDx) > abs(totalDy) && abs(totalDx) > 56f) {
+                                if (totalDx < 0f) onSkipNext() else onSkipPrevious()
+                            }
+                        }
+                    }
                 }
                 .clickable(
                     interactionSource = interactionSource,

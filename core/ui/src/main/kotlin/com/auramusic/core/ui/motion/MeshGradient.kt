@@ -155,25 +155,33 @@ fun MeshGradientBackground(
     val c3State = animateColorAsState(targetPalette.tertiary, colorAnimSpec, label = "MeshC3")
     val c4State = animateColorAsState(targetPalette.quaternary, colorAnimSpec, label = "MeshC4")
 
-    val infiniteTransition = rememberInfiniteTransition(label = "MeshDrift")
-    val phase1State = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = duration1, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "Phase1"
-    )
-    val phase2State = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = duration2, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "Phase2"
-    )
+    val reduceMotion = rememberReduceMotion()
+    val phase1State: androidx.compose.runtime.State<Float>?
+    val phase2State: androidx.compose.runtime.State<Float>?
+    if (reduceMotion) {
+        phase1State = null
+        phase2State = null
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "MeshDrift")
+        phase1State = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = duration1, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "Phase1"
+        )
+        phase2State = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = duration2, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "Phase2"
+        )
+    }
 
     Box(modifier = modifier.background(baseColor)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -181,8 +189,8 @@ fun MeshGradientBackground(
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
 
-            val phase1 = phase1State.value
-            val phase2 = phase2State.value
+            val phase1 = phase1State?.value ?: 0.6f
+            val phase2 = phase2State?.value ?: 1.4f
             val c1 = c1State.value
             val c2 = c2State.value
             val c3 = c3State.value
