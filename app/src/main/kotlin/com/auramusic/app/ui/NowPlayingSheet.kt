@@ -897,11 +897,11 @@ private fun NowPlayingBestPartPill(onClick: () -> Unit) {
             .background(Color.White.copy(alpha = 0.16f))
             .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
             .springPressScale(pressedScale = 0.93f, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
@@ -1389,7 +1389,7 @@ private fun MenuOptionRow(icon: ImageVector, title: String, onClick: () -> Unit)
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 13.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))

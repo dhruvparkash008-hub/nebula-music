@@ -186,10 +186,10 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .statusBarsPadding(),
         contentPadding = PaddingValues(
-            top = 14.dp,
+            top = 16.dp,
             bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         // Unified Top Bar: "Library" + Squircle Capsule with animated Settings icon
         item(key = "lib_header", contentType = "header") {

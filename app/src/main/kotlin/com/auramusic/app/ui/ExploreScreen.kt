@@ -129,7 +129,7 @@ fun ExploreScreen(
             .fillMaxSize()
             .statusBarsPadding(),
         contentPadding = PaddingValues(
-            top = 14.dp,
+            top = 16.dp,
             bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
         ),
         verticalArrangement = Arrangement.spacedBy(24.dp)
@@ -251,7 +251,7 @@ fun ExploreScreen(
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         items(charts, key = { "chart_${it.id}" }) { playlist ->
                             PlaylistHeroCard(
@@ -280,12 +280,12 @@ fun ExploreScreen(
             val radius = AuraTheme.customization.cardCornerRadiusDp.dp
             Column(
                 modifier = Modifier.padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 EXPLORE_GENRES.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         pair.forEach { (label, color) ->
                             val cardShape = RoundedCornerShape(radius)

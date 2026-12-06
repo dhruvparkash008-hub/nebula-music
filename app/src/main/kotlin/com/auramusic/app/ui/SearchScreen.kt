@@ -168,13 +168,13 @@ fun SearchScreen(
                     top = 12.dp,
                     bottom = bottomInsetPadding.calculateBottomPadding() + 24.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 itemsIndexed(results, key = { _, t -> t.id }) { index, track ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
+                            .padding(horizontal = 12.dp)
                             .animateItem(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
