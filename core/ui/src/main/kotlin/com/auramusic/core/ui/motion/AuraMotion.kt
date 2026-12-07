@@ -315,12 +315,11 @@ fun AudioQualityBadge(
                     tint = gold,
                     modifier = Modifier.size(12.dp)
                 )
-                ShinyText(
+                Text(
                     text = labelText,
-                    baseColor = gold,
-                    shineColor = Color.White,
+                    color = gold,
                     style = AuraTypographyTokens.AudioBadge,
-                    durationMs = if (upgrading) 1200 else 2400
+                    maxLines = 1
                 )
             } else {
                 Text(

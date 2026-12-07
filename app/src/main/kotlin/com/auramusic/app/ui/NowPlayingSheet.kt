@@ -59,7 +59,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
@@ -722,7 +722,7 @@ fun NowPlayingSheet(
                             )
                         }
                         MenuDivider()
-                        MenuOptionRow(Icons.Rounded.AutoAwesome, "Upgrade quality") {
+                        MenuOptionRow(Icons.Rounded.HighQuality, "Upgrade quality") {
                             showPlayerOptionsMenu = false
                             onUpgradeQuality()
                         }

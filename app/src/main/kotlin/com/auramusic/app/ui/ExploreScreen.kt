@@ -32,9 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,21 +108,6 @@ fun ExploreScreen(
             }
     }
 
-    val reduceMotion = com.auramusic.core.ui.motion.rememberReduceMotion()
-    val pulseState = if (reduceMotion) {
-        null
-    } else {
-        rememberInfiniteTransition(label = "MandalaPulse").animateFloat(
-            initialValue = 0.65f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1800, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "Pulse"
-        )
-    }
-
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -167,7 +152,6 @@ fun ExploreScreen(
                     showBorder = true,
                     modifier = Modifier
                         .weight(1f)
-                        .spotlightCard(cornerRadius = radius, spotlightColor = AuraTheme.colors.losslessGold)
                         .springPressScale(pressedScale = 0.96f, onClick = onEchoFindClick)
                 ) {
                     Column(
@@ -177,8 +161,7 @@ fun ExploreScreen(
                         Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                             val ringColor = AuraTheme.colors.losslessGold
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                val p = pulseState?.value ?: 0.85f
-                                drawCircle(color = ringColor.copy(alpha = 0.28f * p), radius = size.minDimension * 0.50f, style = Stroke(1.5.dp.toPx()))
+                                drawCircle(color = ringColor.copy(alpha = 0.24f), radius = size.minDimension * 0.50f, style = Stroke(1.5.dp.toPx()))
                                 drawCircle(color = ringColor.copy(alpha = 0.45f), radius = size.minDimension * 0.34f, style = Stroke(1.2.dp.toPx()))
                             }
                             Icon(
@@ -207,7 +190,6 @@ fun ExploreScreen(
                     showBorder = true,
                     modifier = Modifier
                         .weight(1f)
-                        .spotlightCard(cornerRadius = radius, spotlightColor = AuraTheme.colors.accent)
                         .springPressScale(pressedScale = 0.96f, onClick = onOpenAiHub)
                 ) {
                     Column(
@@ -216,10 +198,10 @@ fun ExploreScreen(
                     ) {
                         Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.CenterStart) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = Icons.Rounded.Tune,
                                 contentDescription = "AI Hub",
                                 tint = AuraTheme.colors.accent,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                         Text(
@@ -296,7 +278,6 @@ fun ExploreScreen(
                                     .clip(cardShape)
                                     .background(color.copy(alpha = 0.14f))
                                     .border(1.dp, color.copy(alpha = 0.28f), cardShape)
-                                    .spotlightCard(cornerRadius = radius, spotlightColor = color)
                                     .springPressScale(pressedScale = 0.96f) { onMoodClick(label) }
                             ) {
                                 Row(

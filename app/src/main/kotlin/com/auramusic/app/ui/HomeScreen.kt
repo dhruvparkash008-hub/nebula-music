@@ -122,15 +122,8 @@ private enum class MoodCardSpec(
     LATE_NIGHT("Late Night", "Midnight cosmos", "late night slow reverb indie", Color(0xFF4C1D95), Color(0xFF0F172A))
 }
 
-private fun swaraGreeting(): Pair<String, String> {
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    return when (hour) {
-        in 5..11 -> "Suprabhat" to "Morning Raga & Fresh Mixes"
-        in 12..16 -> "Dopahar" to "Midday Flow & Focus"
-        in 17..20 -> "Sandhya" to "Evening Acoustic & Chill"
-        else -> "Ratri" to "Late Night & Deep Bass"
-    }
-}
+private fun swaraGreeting(): Pair<String, String> =
+    "Listen Now" to "Recently played and curated mixes"
 
 private fun primaryArtistOf(artist: String): String =
     artist.split(",", "&", "feat.", "ft.", "•").firstOrNull()?.trim().orEmpty().ifBlank { artist }
@@ -277,7 +270,7 @@ fun HomeScreen(
         if (isLoading && quickPicks.isEmpty() && homeFeed.isEmpty()) {
             item(key = "home_loading", contentType = "loading") {
                 com.auramusic.core.ui.components.NebulaLoadingIndicator(
-                    label = "Curating your feed..."
+                    label = "Loading music"
                 )
             }
         }

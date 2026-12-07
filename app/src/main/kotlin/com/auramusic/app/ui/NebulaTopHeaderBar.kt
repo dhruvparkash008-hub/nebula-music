@@ -185,11 +185,10 @@ fun NebulaTopHeaderBar(
                 )
             }
             if (!subtitle.isNullOrBlank()) {
-                ShinyText(
+                Text(
                     text = subtitle,
-                    baseColor = AuraTheme.colors.losslessGold,
-                    shineColor = AuraTheme.colors.textPrimary,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AuraTheme.colors.textSecondary
                 )
             }
         }

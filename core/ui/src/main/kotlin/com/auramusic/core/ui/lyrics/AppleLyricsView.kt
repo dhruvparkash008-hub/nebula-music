@@ -332,7 +332,7 @@ private fun LyricLineItem(
                     withStyle(
                         SpanStyle(
                             color = wordColor,
-                            fontWeight = if (easedProgress > 0.35f) FontWeight.ExtraBold else FontWeight.Bold,
+                            fontWeight = if (easedProgress > 0.35f) FontWeight.Bold else FontWeight.SemiBold,
                             shadow = if (isCurrentlySinging) {
                                 Shadow(
                                     color = textColor.copy(alpha = 0.55f),

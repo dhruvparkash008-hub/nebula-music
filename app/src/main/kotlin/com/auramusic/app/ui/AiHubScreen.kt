@@ -15,8 +15,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -159,7 +159,7 @@ fun AiHubScreen(
                                 strokeWidth = 2.dp
                             )
                         } else {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                            Icon(Icons.Rounded.Tune, contentDescription = null)
                             Text("  Generate AI Mix", fontWeight = FontWeight.Bold)
                         }
                     }

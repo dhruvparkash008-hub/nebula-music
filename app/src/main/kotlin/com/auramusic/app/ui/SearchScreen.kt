@@ -91,7 +91,7 @@ fun SearchScreen(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = {
-                    Text("Songs, artists, ragas, or local FLAC", color = AuraTheme.colors.textSecondary)
+                    Text("Search songs, artists, or local files", color = AuraTheme.colors.textSecondary)
                 },
                 leadingIcon = {
                     Icon(
