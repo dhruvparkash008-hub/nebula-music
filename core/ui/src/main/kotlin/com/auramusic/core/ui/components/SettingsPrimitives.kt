@@ -45,8 +45,9 @@ private val AuraGold          = Color(0xFFF5C26B)   // filigree gold
 private val AuraDivider       = Color(0x26F5C26B)   // gold 15%
 private val AuraDisabled      = Color(0x66FFF2DE)   // ivory 40%
 
-private val ROW_INSET  = 20.dp
+private val ROW_INSET  = 16.dp
 private val ICON_SIZE  = 22.dp
+private val TEXT_INSET = 52.dp
 private val ROW_HEIGHT = 52.dp
 
 // ─── SettingsSearch ───────────────────────────────────────────────────────────
@@ -100,7 +101,7 @@ fun SettingsGroup(
             )
         }
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = AuraGroupBg,
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(),
@@ -128,7 +129,11 @@ class SearchableSettingsGroupScope(
         if (search.matches(*keywords)) {
             rows += {
                 content()
-                if (divided) HorizontalDivider(color = AuraDivider, thickness = 0.5.dp, modifier = Modifier.padding(start = ROW_INSET))
+                if (divided) HorizontalDivider(
+                    color = com.auramusic.core.ui.theme.AuraTheme.colors.dividerSubtle,
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = TEXT_INSET)
+                )
             }
         }
     }

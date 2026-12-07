@@ -45,9 +45,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import com.auramusic.core.ui.glass.BottomFadeScrim
+import com.auramusic.core.ui.glass.FloatingBarsTapGuard
+import com.auramusic.core.ui.glass.NebulaDockHost
+import com.auramusic.core.ui.motion.LocalPlayerDock
+import com.auramusic.core.ui.motion.PlayerDock
+import com.auramusic.core.ui.motion.PlayerSheetMotion
+import com.auramusic.core.ui.motion.PlayerSheetShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -152,6 +172,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuraRootScreen(
     viewModel: AuraViewModel,
@@ -207,6 +228,19 @@ private fun AuraRootScreen(
     val hazeState = remember { HazeState() }
     val appBackdrop = rememberLayerBackdrop()
     val snackbarHostState = remember { SnackbarHostState() }
+    val motionScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val playerSheetMotion = remember(motionScope) {
+        PlayerSheetMotion(
+            scope = motionScope,
+            setShown = { shown -> showNowPlaying = shown }
+        )
+    }.apply {
+        flingVelocity = with(density) { 400.dp.toPx() }
+    }
+    val playerDock = remember(playerSheetMotion) {
+        PlayerDock(sheetOffsetProvider = { if (playerSheetMotion.holding) playerSheetMotion.held else 0f })
+    }
 
     // System Back navigation
     BackHandler(
@@ -291,24 +325,34 @@ private fun AuraRootScreen(
     val bottomOverlayPadding = PaddingValues(bottom = if (currentTrack != null) 156.dp else 88.dp)
 
     val glassGlobal by AuraSettingsDataStore.liquidGlass(context).collectAsStateWithLifecycle(initialValue = true)
-    val glassBlur by AuraSettingsDataStore.glassBlurRadius(context).collectAsStateWithLifecycle(initialValue = 12f)
+    val glassVibrancy by AuraSettingsDataStore.glassVibrancy(context).collectAsStateWithLifecycle(initialValue = 1f)
+    val glassBlur by AuraSettingsDataStore.glassBlurRadius(context).collectAsStateWithLifecycle(initialValue = 8f)
     val glassLensH by AuraSettingsDataStore.glassLensHeight(context).collectAsStateWithLifecycle(initialValue = 0.5f)
     val glassLensA by AuraSettingsDataStore.glassLensAmount(context).collectAsStateWithLifecycle(initialValue = 0.5f)
-    val glassOp by AuraSettingsDataStore.glassOpacity(context).collectAsStateWithLifecycle(initialValue = 0.34f)
+    val glassOp by AuraSettingsDataStore.glassOpacity(context).collectAsStateWithLifecycle(initialValue = 0.4f)
+    val glassTintInt by AuraSettingsDataStore.glassTintColor(context).collectAsStateWithLifecycle(initialValue = 0)
+    val glassTextInt by AuraSettingsDataStore.glassTextColor(context).collectAsStateWithLifecycle(initialValue = 0)
     val glassChrom by AuraSettingsDataStore.glassChromatic(context).collectAsStateWithLifecycle(initialValue = true)
-    val glassDep by AuraSettingsDataStore.glassDepth(context).collectAsStateWithLifecycle(initialValue = true)
+    val glassDepth by AuraSettingsDataStore.glassDepth(context).collectAsStateWithLifecycle(initialValue = true)
     val glassPl by AuraSettingsDataStore.glassPlayer(context).collectAsStateWithLifecycle(initialValue = true)
     val glassMp by AuraSettingsDataStore.glassMiniPlayer(context).collectAsStateWithLifecycle(initialValue = true)
     val glassNb by AuraSettingsDataStore.glassNavBar(context).collectAsStateWithLifecycle(initialValue = true)
-    val echoGlassState = remember(glassGlobal, glassBlur, glassLensH, glassLensA, glassOp, glassChrom, glassDep, glassPl, glassMp, glassNb) {
+    val reduceMotion by AuraSettingsDataStore.reduceAnim(context).collectAsStateWithLifecycle(initialValue = false)
+    val echoGlassState = remember(
+        glassGlobal, glassVibrancy, glassBlur, glassLensH, glassLensA, glassOp,
+        glassTintInt, glassTextInt, glassChrom, glassDepth, glassPl, glassMp, glassNb
+    ) {
         EchoGlassSettingsState(
             globalEnabled = glassGlobal,
+            vibrancy = glassVibrancy,
             blurRadiusDp = glassBlur,
             lensHeight = glassLensH,
             lensAmount = glassLensA,
             surfaceOpacity = glassOp,
+            surfaceTintColor = if (glassTintInt != 0) Color(glassTintInt) else Color.Unspecified,
+            textColor = if (glassTextInt != 0) Color(glassTextInt) else Color.Unspecified,
             chromaticAberration = glassChrom,
-            depthEffect = glassDep,
+            depthEffect = glassDepth,
             playerEnabled = glassPl,
             miniPlayerEnabled = glassMp,
             navBarEnabled = glassNb,
@@ -317,7 +361,8 @@ private fun AuraRootScreen(
 
     CompositionLocalProvider(
         LocalAppBackdrop provides appBackdrop,
-        LocalEchoGlassSettings provides echoGlassState
+        LocalEchoGlassSettings provides echoGlassState,
+        LocalPlayerDock provides playerDock.takeIf { !reduceMotion }
     ) {
         Box(
             modifier = Modifier
@@ -555,88 +600,107 @@ private fun AuraRootScreen(
             uiConfig.collapsibleBottomBar &&
             overlayScreen == OverlayScreen.NONE
 
-        val collapseAnim by animateFloatAsState(
-            targetValue = if (showCollapsedDock) 1f else 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "nebulaDockMorph"
-        )
+        val livePosForDock by viewModel.positionMs.collectAsStateWithLifecycle()
+        val dockProgress = if (durationMs > 0L) (livePosForDock.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+        if (overlayScreen == OverlayScreen.NONE) {
+            BottomFadeScrim(
+                hasMiniPlayer = currentTrack != null,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+            FloatingBarsTapGuard(
+                height = if (currentTrack != null && !showCollapsedDock) 136.dp else 72.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
+        }
 
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
-            if (collapseAnim < 0.5f) {
-                val expandedAlpha = (1f - collapseAnim * 2f).coerceIn(0f, 1f)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = expandedAlpha
-                            translationY = collapseAnim * 20f
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    currentTrack?.let { track ->
-                        MiniPlayerProgressSlot(
-                            track = track,
-                            isPlaying = isPlaying,
-                            durationMs = durationMs,
-                            positionMsFlow = viewModel.positionMs,
-                            outputDeviceName = audioInfo.outputDeviceName,
-                            hazeState = hazeState,
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onSkipNext = viewModel::skipNext,
-                            onSkipPrevious = viewModel::skipPrevious,
-                            onExpand = { showNowPlaying = true },
-                            onToggleLike = { viewModel.toggleLike(track) },
-                            onSeekTo = viewModel::seekTo
-                        )
-                    }
-
-                    if (overlayScreen == OverlayScreen.NONE) {
-                        FloatingGlassBottomBar(
-                            selectedTab = selectedTab,
-                            onSelectTab = {
-                                selectedTab = it
-                                isBottomBarCollapsed = false
-                            },
-                            hazeState = hazeState,
-                            isCollapsed = false,
-                            onExpandClick = { isBottomBarCollapsed = false }
-                        )
-                    }
-                }
-            } else {
-                val collapsedAlpha = (collapseAnim * 2f - 1f).coerceIn(0f, 1f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = collapsedAlpha
-                            translationY = (1f - collapseAnim) * 16f
+            if (overlayScreen == OverlayScreen.NONE) {
+                NebulaDockHost(
+                    isCollapsed = showCollapsedDock,
+                    selectedTab = selectedTab,
+                    onSelectTab = {
+                        selectedTab = it
+                        isBottomBarCollapsed = false
+                    },
+                    onExpandDock = { isBottomBarCollapsed = false },
+                    hazeState = hazeState,
+                    miniPlayerContent = { mod ->
+                        currentTrack?.let { track ->
+                            MiniPlayerProgressSlot(
+                                track = track,
+                                isPlaying = isPlaying,
+                                durationMs = durationMs,
+                                positionMsFlow = viewModel.positionMs,
+                                outputDeviceName = audioInfo.outputDeviceName,
+                                hazeState = hazeState,
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onSkipNext = viewModel::skipNext,
+                                onSkipPrevious = viewModel::skipPrevious,
+                                onExpand = {
+                                    if (reduceMotion) showNowPlaying = true else playerSheetMotion.open()
+                                },
+                                onToggleLike = { viewModel.toggleLike(track) },
+                                onSeekTo = viewModel::seekTo,
+                                onPullDrag = { dy ->
+                                    if (!reduceMotion) playerSheetMotion.drag(dy)
+                                },
+                                onPullRelease = { vy ->
+                                    if (!reduceMotion) {
+                                        playerSheetMotion.release(vy) { showNowPlaying = false }
+                                    }
+                                },
+                                modifier = mod
+                            )
                         }
-                ) {
-                    NebulaCollapsedDockRow(
-                        track = currentTrack,
-                        isPlaying = isPlaying,
-                        selectedTab = selectedTab,
-                        hazeState = hazeState,
-                        onSelectTab = { tab ->
-                            selectedTab = tab
+                    },
+                    track = currentTrack,
+                    isPlaying = isPlaying,
+                    progress = dockProgress,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSkipNext = viewModel::skipNext,
+                    onExpandPlayer = {
+                        if (currentTrack != null) {
+                            if (reduceMotion) showNowPlaying = true else playerSheetMotion.open()
+                        } else {
                             isBottomBarCollapsed = false
-                        },
-                        onExpandDock = { isBottomBarCollapsed = false },
+                        }
+                    }
+                )
+            } else {
+                currentTrack?.let { track ->
+                    MiniPlayerProgressSlot(
+                        track = track,
+                        isPlaying = isPlaying,
+                        durationMs = durationMs,
+                        positionMsFlow = viewModel.positionMs,
+                        outputDeviceName = audioInfo.outputDeviceName,
+                        hazeState = hazeState,
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipNext = viewModel::skipNext,
-                        onExpandPlayer = {
-                            if (currentTrack != null) showNowPlaying = true else isBottomBarCollapsed = false
+                        onSkipPrevious = viewModel::skipPrevious,
+                        onExpand = {
+                            if (reduceMotion) showNowPlaying = true else playerSheetMotion.open()
+                        },
+                        onToggleLike = { viewModel.toggleLike(track) },
+                        onSeekTo = viewModel::seekTo,
+                        onPullDrag = { dy ->
+                            if (!reduceMotion) playerSheetMotion.drag(dy)
+                        },
+                        onPullRelease = { vy ->
+                            if (!reduceMotion) {
+                                playerSheetMotion.release(vy) { showNowPlaying = false }
+                            }
                         }
                     )
                 }
@@ -650,44 +714,98 @@ private fun AuraRootScreen(
                 .padding(top = 48.dp)
         )
 
-        AnimatedVisibility(
-            visible = showNowPlaying && currentTrack != null,
-            enter = slideInVertically(initialOffsetY = { it }),
-            exit = slideOutVertically(targetOffsetY = { it })
-        ) {
-            currentTrack?.let { track ->
-                NowPlayingSheet(
-                    track = track,
-                    queue = queue,
-                    canvasUrl = canvasUrl,
-                    isPlaying = isPlaying,
-                    positionMsFlow = viewModel.positionMs,
-                    durationMs = durationMs,
-                    audioInfo = audioInfo,
-                    lyrics = lyrics,
-                    shuffleEnabled = shuffleEnabled,
-                    repeatMode = repeatMode,
-                    playbackSpeed = playbackSpeed,
-                    sleepTimerOption = sleepTimerOption,
-                    isUpgradingQuality = isUpgradingQuality,
-                    onDismiss = { showNowPlaying = false },
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSkipNext = viewModel::skipNext,
-                    onSkipPrevious = viewModel::skipPrevious,
-                    onSeekTo = viewModel::seekTo,
-                    onToggleShuffle = viewModel::toggleShuffle,
-                    onCycleRepeat = viewModel::cycleRepeatMode,
-                    onToggleLike = { viewModel.toggleLike(track) },
-                    onDownload = { viewModel.downloadTrack(track) },
-                    onUpgradeQuality = { viewModel.upgradeTrackQuality(track) },
-                    onPlayQueueTrack = { idx -> viewModel.playTracks(queue, idx) },
-                    onMoveQueueItem = viewModel::moveQueueItem,
-                    onMoreClick = { trackOptionsTarget = track },
-                    onSpeedChange = viewModel::setPlaybackSpeed,
-                    onSleepTimerSelect = viewModel::setSleepTimer,
-                    onTranslateLyrics = { viewModel.translateCurrentLyrics() },
-                    onShowStatsForNerds = { statsForNerdsTarget = track }
-                )
+        if (showNowPlaying && currentTrack != null) {
+            val activeTrack = currentTrack!!
+            val modalSheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+                confirmValueChange = { newValue ->
+                    if (newValue == androidx.compose.material3.SheetValue.Hidden && !reduceMotion) {
+                        playerSheetMotion.close { showNowPlaying = false }
+                        false
+                    } else {
+                        true
+                    }
+                }
+            )
+            ModalBottomSheet(
+                onDismissRequest = {
+                    if (reduceMotion) {
+                        showNowPlaying = false
+                    } else {
+                        playerSheetMotion.close { showNowPlaying = false }
+                    }
+                },
+                sheetState = modalSheetState,
+                sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
+                shape = PlayerSheetShape,
+                containerColor = Color.Transparent,
+                scrimColor = if (reduceMotion) androidx.compose.material3.BottomSheetDefaults.ScrimColor else Color.Transparent,
+                dragHandle = null,
+                properties = ModalBottomSheetProperties(shouldDismissOnBackPress = reduceMotion)
+            ) {
+                val sheetView = LocalView.current
+                LaunchedEffect(sheetView) {
+                    val dialogWindow = (sheetView.parent as? DialogWindowProvider)?.window
+                    if (!reduceMotion) {
+                        playerSheetMotion.attachWindow(dialogWindow)
+                    }
+                }
+                val openFrac = playerDock.openFraction()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .offset { IntOffset(0, playerSheetMotion.contentOffsetPx()) }
+                        .drawBehind {
+                            if (!reduceMotion && openFrac > 0f && !(openFrac >= 1f && playerDock.attached)) {
+                                drawRect(Color.Black.copy(alpha = 0.32f * openFrac))
+                            }
+                        }
+                        .onSizeChanged { size ->
+                            playerDock.sheetTravel = size.height.toFloat()
+                            playerSheetMotion.fullHeightPx = size.height.toFloat().coerceAtLeast(1f)
+                            playerSheetMotion.laidOut = true
+                        }
+                ) {
+                    NowPlayingSheet(
+                        track = activeTrack,
+                        queue = queue,
+                        canvasUrl = canvasUrl,
+                        isPlaying = isPlaying,
+                        positionMsFlow = viewModel.positionMs,
+                        durationMs = durationMs,
+                        audioInfo = audioInfo,
+                        lyrics = lyrics,
+                        shuffleEnabled = shuffleEnabled,
+                        repeatMode = repeatMode,
+                        playbackSpeed = playbackSpeed,
+                        sleepTimerOption = sleepTimerOption,
+                        isUpgradingQuality = isUpgradingQuality,
+                        externalMotion = playerSheetMotion,
+                        onDismiss = {
+                            if (reduceMotion) {
+                                showNowPlaying = false
+                            } else {
+                                playerSheetMotion.close { showNowPlaying = false }
+                            }
+                        },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipNext = viewModel::skipNext,
+                        onSkipPrevious = viewModel::skipPrevious,
+                        onSeekTo = viewModel::seekTo,
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onCycleRepeat = viewModel::cycleRepeatMode,
+                        onToggleLike = { viewModel.toggleLike(activeTrack) },
+                        onDownload = { viewModel.downloadTrack(activeTrack) },
+                        onUpgradeQuality = { viewModel.upgradeTrackQuality(activeTrack) },
+                        onPlayQueueTrack = { idx -> viewModel.playTracks(queue, idx) },
+                        onMoveQueueItem = viewModel::moveQueueItem,
+                        onMoreClick = { trackOptionsTarget = activeTrack },
+                        onSpeedChange = viewModel::setPlaybackSpeed,
+                        onSleepTimerSelect = viewModel::setSleepTimer,
+                        onTranslateLyrics = { viewModel.translateCurrentLyrics() },
+                        onShowStatsForNerds = { statsForNerdsTarget = activeTrack }
+                    )
+                }
             }
         }
 
@@ -730,7 +848,10 @@ private fun MiniPlayerProgressSlot(
     onSkipPrevious: () -> Unit,
     onExpand: () -> Unit,
     onToggleLike: () -> Unit,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    onPullDrag: (Float) -> Unit = {},
+    onPullRelease: (Float) -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val livePos by positionMsFlow.collectAsStateWithLifecycle()
     val progress = if (durationMs > 0L) (livePos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -743,12 +864,11 @@ private fun MiniPlayerProgressSlot(
         onSkipNext = onSkipNext,
         onExpand = onExpand,
         isCollapsed = false,
-        positionMs = livePos,
-        durationMs = durationMs,
-        outputDeviceName = outputDeviceName,
         onSkipPrevious = onSkipPrevious,
         onToggleLike = onToggleLike,
         onSeekTo = onSeekTo,
-        modifier = Modifier.padding(bottom = 10.dp)
+        onPullDrag = onPullDrag,
+        onPullRelease = onPullRelease,
+        modifier = modifier.padding(bottom = 10.dp)
     )
 }

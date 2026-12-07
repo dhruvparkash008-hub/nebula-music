@@ -1,6 +1,18 @@
 package com.auramusic.app.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -120,7 +132,23 @@ private val SettingsSubtitleColor: Color
     @Composable get() = AuraTheme.colors.textSecondary
 private val SettingsAccentGold: Color
     @Composable get() = AuraTheme.colors.losslessGold
-private val SettingsCardShape = RoundedCornerShape(22.dp)
+private val SettingsCardShape = RoundedCornerShape(14.dp)
+
+private enum class BitChordSettingsCategory(
+    val title: String,
+    val icon: ImageVector,
+) {
+    DOWNLOADS("Downloads", Icons.Rounded.Download),
+    PLAYBACK("Playback", Icons.Rounded.PlayCircle),
+    CONTENT_PREFERENCES("Content Preferences", Icons.Rounded.VideoLibrary),
+    APPEARANCE("Appearance", Icons.Rounded.Palette),
+    PERFORMANCE("Performance", Icons.Rounded.Speed),
+    LOCAL_MUSIC("Local Music", Icons.Rounded.LibraryMusic),
+    STORAGE("Storage", Icons.Rounded.Storage),
+    YOUR_DATA("Your Data", Icons.Rounded.BarChart),
+    MISCELLANEOUS("Miscellaneous", Icons.Rounded.Tune),
+    LANGUAGE("Language", Icons.Rounded.Language),
+}
 
 @Immutable
 private data class SettingsDataState(
@@ -132,10 +160,13 @@ private data class SettingsDataState(
     val stopOnTaskRemoved: Boolean = false,
     val liquidGlass: Boolean = true,
     val fullBleed: Boolean = true,
-    val glassBlurRadius: Float = 12f,
+    val glassVibrancy: Float = 1f,
+    val glassBlurRadius: Float = 8f,
     val glassLensHeight: Float = 0.5f,
     val glassLensAmount: Float = 0.5f,
-    val glassOpacity: Float = 0.34f,
+    val glassOpacity: Float = 0.4f,
+    val glassTintColor: Int = 0,
+    val glassTextColor: Int = 0,
     val glassChromatic: Boolean = true,
     val glassDepth: Boolean = true,
     val glassPlayer: Boolean = true,
@@ -216,7 +247,10 @@ fun SettingsScreen(
                 AuraSettingsDataStore.wifiOnlyDownloads(context),
                 AuraSettingsDataStore.syncPlaylists(context),
                 AuraSettingsDataStore.downloadLiked(context),
-                AuraSettingsDataStore.nerdStats(context)
+                AuraSettingsDataStore.nerdStats(context),
+                AuraSettingsDataStore.glassVibrancy(context),
+                AuraSettingsDataStore.glassTintColor(context),
+                AuraSettingsDataStore.glassTextColor(context),
             )
         ) { values ->
             SettingsDataState(
@@ -244,80 +278,156 @@ fun SettingsScreen(
                 wifiOnlyDownloads = values[21] as Boolean,
                 syncPlaylists = values[22] as Boolean,
                 downloadLiked = values[23] as Boolean,
-                showNerdStats = values[24] as Boolean
+                showNerdStats = values[24] as Boolean,
+                glassVibrancy = values[25] as Float,
+                glassTintColor = values[26] as Int,
+                glassTextColor = values[27] as Int,
             )
         }
     }
     val prefs by prefsFlow.collectAsStateWithLifecycle(initialValue = SettingsDataState())
-    val (
-        dolbyAtmos,
-        outputPcmIndex,
-        preferUsbDac,
-        smartFade,
-        hideVolumeBar,
-        stopOnTaskRemoved,
-        liquidGlass,
-        fullBleed,
-        glassBlurRadius,
-        glassLensHeight,
-        glassLensAmount,
-        glassOpacity,
-        glassChromatic,
-        glassDepth,
-        glassPlayer,
-        glassMiniPlayer,
-        glassNavBar,
-        animatedCanvas,
-        canvasOverCellular,
-        reduceAnim,
-        syncedLyrics,
-        wifiOnlyDownloads,
-        syncPlaylists,
-        downloadLiked,
-        showNerdStats
-    ) = prefs
+    val dolbyAtmos = prefs.dolbyAtmos
+    val outputPcmIndex = prefs.outputPcmIndex
+    val preferUsbDac = prefs.preferUsbDac
+    val smartFade = prefs.smartFade
+    val hideVolumeBar = prefs.hideVolumeBar
+    val stopOnTaskRemoved = prefs.stopOnTaskRemoved
+    val liquidGlass = prefs.liquidGlass
+    val fullBleed = prefs.fullBleed
+    val glassVibrancy = prefs.glassVibrancy
+    val glassBlurRadius = prefs.glassBlurRadius
+    val glassLensHeight = prefs.glassLensHeight
+    val glassLensAmount = prefs.glassLensAmount
+    val glassOpacity = prefs.glassOpacity
+    val glassTintColor = prefs.glassTintColor
+    val glassTextColor = prefs.glassTextColor
+    val glassChromatic = prefs.glassChromatic
+    val glassDepth = prefs.glassDepth
+    val glassPlayer = prefs.glassPlayer
+    val glassMiniPlayer = prefs.glassMiniPlayer
+    val glassNavBar = prefs.glassNavBar
+    val animatedCanvas = prefs.animatedCanvas
+    val canvasOverCellular = prefs.canvasOverCellular
+    val reduceAnim = prefs.reduceAnim
+    val syncedLyrics = prefs.syncedLyrics
+    val wifiOnlyDownloads = prefs.wifiOnlyDownloads
+    val syncPlaylists = prefs.syncPlaylists
+    val downloadLiked = prefs.downloadLiked
+    val showNerdStats = prefs.showNerdStats
 
     var showGoogleDialog by remember { mutableStateOf(false) }
     var showAddAddonDialog by remember { mutableStateOf(false) }
     var eqExpanded by rememberSaveable { mutableStateOf(soundConfig.eqEnabled) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeCategory by rememberSaveable { mutableStateOf<BitChordSettingsCategory?>(null) }
+    var inLiquidGlassPage by rememberSaveable { mutableStateOf(false) }
+    val searching = searchQuery.isNotBlank()
     val search = SettingsSearch(searchQuery)
     val scrollState = rememberScrollState()
+    val uriHandler = LocalUriHandler.current
 
-    LaunchedEffect(searchQuery) { scrollState.scrollTo(0) }
+    BackHandler(enabled = inLiquidGlassPage || activeCategory != null) {
+        if (inLiquidGlassPage) {
+            inLiquidGlassPage = false
+        } else {
+            activeCategory = null
+        }
+    }
+
+    LaunchedEffect(searchQuery, activeCategory, inLiquidGlassPage) { scrollState.scrollTo(0) }
+
+    AnimatedContent(
+        targetState = inLiquidGlassPage to activeCategory,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+        label = "BitChordSettingsNav",
+        modifier = modifier.fillMaxSize(),
+    ) { (showEchoGlass, currentCategory) ->
+        if (showEchoGlass) {
+            EchoLiquidGlassSettingsScreen(
+                liquidGlassEnabled = liquidGlass,
+                vibrancy = glassVibrancy,
+                blurRadius = glassBlurRadius,
+                lensHeight = glassLensHeight,
+                lensAmount = glassLensAmount,
+                chromaticAberration = glassChromatic,
+                depthEffect = glassDepth,
+                surfaceTintColorInt = glassTintColor,
+                surfaceOpacity = glassOpacity,
+                textColorInt = glassTextColor,
+                playerEnabled = glassPlayer,
+                miniPlayerEnabled = glassMiniPlayer,
+                navBarEnabled = glassNavBar,
+                uiConfig = uiConfig,
+                onUpdateUiConfig = onUpdateUiConfig,
+                onBack = { inLiquidGlassPage = false },
+                bottomInsetPadding = bottomInsetPadding,
+            )
+            return@AnimatedContent
+        }
+
+        val showsCategory: (BitChordSettingsCategory) -> Boolean = { cat ->
+            searching || currentCategory == cat
+        }
 
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .padding(bottomInsetPadding)
             .padding(bottom = 24.dp),
     ) {
-        // ── Top Bar ──────────────────────────────────────────────────────────
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = SettingsTitleColor,
+        // ── BitChord Top Bar ─────────────────────────────────────────────────
+        if (currentCategory == null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = SettingsTitleColor,
+                    )
+                }
+                SettingsPageTitle(
+                    title = "Settings",
+                    modifier = Modifier.padding(top = 0.dp, bottom = 0.dp),
                 )
             }
-            SettingsPageTitle("Settings", modifier = Modifier.padding(top = 0.dp, bottom = 0.dp))
+            AuraSearchField(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                IconButton(
+                    onClick = { activeCategory = null },
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = SettingsTitleColor,
+                    )
+                }
+                Text(
+                    text = currentCategory.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = SettingsTitleColor,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
         }
 
-        AuraSearchField(
-            query = searchQuery,
-            onQueryChange = { searchQuery = it },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        )
-
-        Spacer(Modifier.height(6.dp))
-
-        // ── 1. Accounts & Sources ────────────────────────────────────────────
+        // ── 1. Top Group: Accounts (Root or Search) ──────────────────────────
+        if (currentCategory == null || searching) {
         SquircleSettingsGroup(
             search = search,
             header = "Accounts & Sources",
@@ -403,8 +513,75 @@ fun SettingsScreen(
                 }
             }
         }
+        } // end Top Group (currentCategory == null || searching)
 
-        // ── 2. Audio & DSP Engine ────────────────────────────────────────────
+        // ── BitChord Root: Audio Quality + 10 Categories Card ────────────────
+        if (currentCategory == null && !searching) {
+            SquircleSettingsGroup(
+                search = search,
+                header = "Audio Quality",
+                icon = Icons.Rounded.HighQuality,
+            ) {
+                row("wifi", "wi-fi", "streaming quality", "lossless") {
+                    SettingsRow(
+                        icon = Icons.Rounded.Wifi,
+                        title = "On Wi-Fi",
+                        value = soundConfig.wifiQuality.label,
+                        onClick = {
+                            val entries = AudioQuality.entries
+                            val next = entries[(entries.indexOf(soundConfig.wifiQuality) + 1) % entries.size]
+                            onWifiQualityChange(next)
+                        },
+                    )
+                }
+                row("mobile data", "cellular", "streaming quality") {
+                    SettingsRow(
+                        icon = Icons.Rounded.SignalCellularAlt,
+                        title = "On Mobile Data",
+                        value = soundConfig.mobileDataQuality.label,
+                        onClick = {
+                            val entries = AudioQuality.entries
+                            val next = entries[(entries.indexOf(soundConfig.mobileDataQuality) + 1) % entries.size]
+                            onMobileDataQualityChange(next)
+                        },
+                    )
+                }
+                row("dolby atmos", "surround", "spatial", divided = false) {
+                    SettingsRow(
+                        icon = Icons.Rounded.SurroundSound,
+                        title = "Dolby Atmos",
+                        trailing = {
+                            IosSwitch(
+                                checked = dolbyAtmos,
+                                onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setDolbyAtmos(context, v) } },
+                            )
+                        },
+                        onClick = { scope.launch { AuraSettingsDataStore.setDolbyAtmos(context, !dolbyAtmos) } },
+                    )
+                }
+            }
+
+            // BitChord 10-Category Card
+            SquircleSettingsGroup(
+                search = search,
+                header = "",
+                icon = null,
+            ) {
+                val categories = BitChordSettingsCategory.entries
+                categories.forEachIndexed { idx, cat ->
+                    row(cat.title, divided = idx < categories.lastIndex) {
+                        SettingsRow(
+                            icon = cat.icon,
+                            title = cat.title,
+                            onClick = { activeCategory = cat },
+                        )
+                    }
+                }
+            }
+        }
+
+        // ── 2. Audio & DSP Engine (Playback / Performance / Search) ──────────
+        if (showsCategory(BitChordSettingsCategory.PLAYBACK)) {
         SquircleSettingsGroup(
             search = search,
             header = "Audio & DSP Engine",
@@ -587,162 +764,29 @@ fun SettingsScreen(
                 )
             }
         }
+        } // end PLAYBACK
 
-        // ── 3. Liquid Glass & Blur ───────────────────────────────────────────
+        // ── 3. Appearance & Echo Liquid Glass Entry ──────────────────────────
+        if (showsCategory(BitChordSettingsCategory.APPEARANCE)) {
         SquircleSettingsGroup(
             search = search,
-            header = "Liquid Glass & Blur",
-            icon = Icons.Rounded.BlurOn,
+            header = "Liquid Glass (Beta)",
+            icon = Icons.Rounded.WaterDrop,
         ) {
-            row("liquid glass", "master", "glass", "blur") {
+            row("liquid glass", "echo", "glass", "blur", "vibrancy", "refraction", "tint", divided = false) {
                 SettingsRow(
-                    icon = Icons.Rounded.BlurOn,
-                    title = "Liquid Glass",
-                    subtitle = "Real-time refractive glass surfaces",
-                    trailing = {
-                        IosSwitch(
-                            checked = liquidGlass,
-                            onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setLiquidGlass(context, v) } },
-                        )
-                    },
-                    onClick = { scope.launch { AuraSettingsDataStore.setLiquidGlass(context, !liquidGlass) } },
+                    icon = Icons.Rounded.WaterDrop,
+                    title = "Liquid Glass (Beta)",
+                    subtitle = if (liquidGlass) "Enabled • Tap to customize Echo glass effects" else "Off • Tap to configure",
+                    value = if (liquidGlass) "On" else "Off",
+                    onClick = { inLiquidGlassPage = true },
                 )
             }
-            row("material preset", "clear", "thin", "regular", "thick", "ultra", "adaptive") {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Material Preset",
-                            color = SettingsTitleColor,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = uiConfig.liquidMaterial.displayName,
-                            color = SettingsAccentGold,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    val presets = QuickLiquidMaterial.entries
-                    PillSegmentedControl(
-                        options = presets.map { it.displayName },
-                        selectedIndex = presets.indexOf(uiConfig.liquidMaterial).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            val next = presets[idx]
-                            onUpdateUiConfig {
-                                it.copy(
-                                    liquidMaterial = next,
-                                    glassBlurDp = next.blurDp,
-                                    refractionStrength = next.refractionPx,
-                                )
-                            }
-                            scope.launch {
-                                AuraSettingsDataStore.setGlassBlurRadius(context, next.blurDp)
-                                AuraSettingsDataStore.setGlassOpacity(context, next.tintAlpha)
-                            }
-                        },
-                    )
-                }
-            }
-            row("blur radius", "glass blur", "liquid glass") {
-                SettingsSliderRow(
-                    title = "Blur Radius",
-                    valueText = "${glassBlurRadius.toInt()} dp",
-                    value = glassBlurRadius,
-                    valueRange = 2f..28f,
-                    enabled = liquidGlass,
-                    onValueChange = { v ->
-                        scope.launch { AuraSettingsDataStore.setGlassBlurRadius(context, v) }
-                        onUpdateUiConfig { it.copy(glassBlurDp = v) }
-                    },
-                )
-            }
-            row("lens height", "refraction", "liquid glass") {
-                SettingsSliderRow(
-                    title = "Lens Refraction Height",
-                    valueText = "${(glassLensHeight * 100).toInt()}%",
-                    value = glassLensHeight,
-                    valueRange = 0f..1f,
-                    enabled = liquidGlass,
-                    onValueChange = { v -> scope.launch { AuraSettingsDataStore.setGlassLensHeight(context, v) } },
-                )
-            }
-            row("lens amount", "refraction", "liquid glass") {
-                SettingsSliderRow(
-                    title = "Lens Refraction Amount",
-                    valueText = "${(glassLensAmount * 100).toInt()}%",
-                    value = glassLensAmount,
-                    valueRange = 0f..1f,
-                    enabled = liquidGlass,
-                    onValueChange = { v ->
-                        scope.launch { AuraSettingsDataStore.setGlassLensAmount(context, v) }
-                        onUpdateUiConfig { it.copy(refractionStrength = v * 20f) }
-                    },
-                )
-            }
-            row("surface opacity", "tint", "liquid glass") {
-                SettingsSliderRow(
-                    title = "Surface Opacity",
-                    valueText = "${(glassOpacity * 100).toInt()}%",
-                    value = glassOpacity,
-                    valueRange = 0.05f..0.75f,
-                    enabled = liquidGlass,
-                    onValueChange = { v -> scope.launch { AuraSettingsDataStore.setGlassOpacity(context, v) } },
-                )
-            }
-            row("chromatic aberration", "rgb", "dispersion", "liquid glass") {
-                SettingsSubRow(
-                    title = "Chromatic Aberration",
-                    subtitle = "Subtle prismatic edge dispersion",
-                    checked = glassChromatic,
-                    onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassChromatic(context, v) } },
-                    enabled = liquidGlass,
-                )
-            }
-            row("3d depth", "depth effect", "liquid glass") {
-                SettingsSubRow(
-                    title = "3D Depth Effect",
-                    subtitle = "Elevated specular highlights & rim lighting",
-                    checked = glassDepth,
-                    onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassDepth(context, v) } },
-                    enabled = liquidGlass,
-                )
-            }
-            row("progressive top blur", "status bar", "gradient blur") {
-                SettingsSubRow(
-                    title = "Progressive Top Blur",
-                    subtitle = "Feathered blur behind status bar & headers",
-                    checked = uiConfig.progressiveTopBlur,
-                    onCheckedChange = { v -> onUpdateUiConfig { it.copy(progressiveTopBlur = v) } },
-                    enabled = liquidGlass,
-                )
-            }
-            row("per-surface glass", "glass player", "mini player", "nav bar", divided = false) {
-                Column {
-                    SettingsSubRow(
-                        title = "Glass on Full Player",
-                        checked = glassPlayer,
-                        onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassPlayer(context, v) } },
-                        enabled = liquidGlass,
-                    )
-                    SettingsSubRow(
-                        title = "Glass on Mini-Player Dock",
-                        checked = glassMiniPlayer,
-                        onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassMiniPlayer(context, v) } },
-                        enabled = liquidGlass,
-                    )
-                    SettingsSubRow(
-                        title = "Glass on Floating Nav Bar",
-                        checked = glassNavBar,
-                        onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassNavBar(context, v) } },
-                        enabled = liquidGlass,
-                    )
-                }
-            }
+        }
         }
 
         // ── 4. Animations & Motion ───────────────────────────────────────────
+        if (showsCategory(BitChordSettingsCategory.APPEARANCE) || showsCategory(BitChordSettingsCategory.PERFORMANCE)) {
         SquircleSettingsGroup(
             search = search,
             header = "Animations & Motion",
@@ -828,8 +872,10 @@ fun SettingsScreen(
                 )
             }
         }
+        } // end Animations & Motion
 
         // ── 5. Player & Lyrics ───────────────────────────────────────────────
+        if (showsCategory(BitChordSettingsCategory.APPEARANCE) || showsCategory(BitChordSettingsCategory.LANGUAGE)) {
         SquircleSettingsGroup(
             search = search,
             header = "Player & Lyrics",
@@ -968,12 +1014,20 @@ fun SettingsScreen(
                 )
             }
         }
+        } // end Player & Lyrics
 
-        // ── 6. Library & Storage ─────────────────────────────────────────────
+        // ── 6. Library, Downloads, Storage & Miscellaneous ───────────────────
+        if (showsCategory(BitChordSettingsCategory.DOWNLOADS) ||
+            showsCategory(BitChordSettingsCategory.CONTENT_PREFERENCES) ||
+            showsCategory(BitChordSettingsCategory.LOCAL_MUSIC) ||
+            showsCategory(BitChordSettingsCategory.STORAGE) ||
+            showsCategory(BitChordSettingsCategory.YOUR_DATA) ||
+            showsCategory(BitChordSettingsCategory.MISCELLANEOUS)
+        ) {
         SquircleSettingsGroup(
             search = search,
-            header = "Library & Storage",
-            icon = Icons.Rounded.LibraryMusic,
+            header = currentCategory?.title ?: "Library & Storage",
+            icon = currentCategory?.icon ?: Icons.Rounded.LibraryMusic,
         ) {
             row("hide shorts", "youtube shorts", "filter") {
                 SettingsRow(
@@ -1141,6 +1195,36 @@ fun SettingsScreen(
                 )
             }
         }
+        } // end Library, Downloads, Storage & Miscellaneous
+
+        // BitChord Colophon Footer on Root Settings
+        if (currentCategory == null && !searching) {
+            val version = remember {
+                runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                    .getOrDefault("2.4.2")
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 24.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Nebula Music v$version",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SettingsSubtitleColor,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "GitHub • dhruvparkash008-hub/nebula-music",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SettingsHeaderColor,
+                    modifier = Modifier.clickable {
+                        uriHandler.openUri("https://github.com/dhruvparkash008-hub/nebula-music")
+                    },
+                )
+            }
+        }
 
         if (searchQuery.isNotBlank() && search.hits == 0) {
             Column(
@@ -1163,6 +1247,7 @@ fun SettingsScreen(
             }
         }
     }
+    } // end AnimatedContent
 
     if (showGoogleDialog) {
         GoogleAuthDialog(

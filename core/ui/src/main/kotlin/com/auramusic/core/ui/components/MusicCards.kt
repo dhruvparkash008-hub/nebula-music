@@ -1,11 +1,24 @@
 package com.auramusic.core.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import com.auramusic.core.ui.glass.GlassComponent
+import com.auramusic.core.ui.glass.LocalEchoGlassSettings
+import com.auramusic.core.ui.glass.resolvedTextColor
+import com.auramusic.core.ui.motion.LocalPlayerDock
+import com.auramusic.core.ui.motion.playerDockArt
+import kotlinx.coroutines.launch
+import kotlin.math.sqrt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -434,6 +447,11 @@ fun PlaylistHeroCard(
     }
 }
 
+private const val MINI_PULL_BIAS = 1.5f
+private val MINI_SWIPE_THRESHOLD = 72.dp
+private val MINI_PULL_LIFT_EASE = 72.dp
+private const val MINI_PULL_LIFT_RATE = 0.5f
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingMiniPlayer(
@@ -451,59 +469,107 @@ fun FloatingMiniPlayer(
     outputDeviceName: String = "Phone Speaker",
     onSkipPrevious: () -> Unit = {},
     onToggleLike: () -> Unit = {},
-    onSeekTo: (Long) -> Unit = {}
+    onSeekTo: (Long) -> Unit = {},
+    onPullDrag: (Float) -> Unit = {},
+    onPullRelease: (Float) -> Unit = {},
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val customization = LocalUiCustomization.current
+    val echoGlass = LocalEchoGlassSettings.current
     val auraColors = AuraTheme.colors
+    val playerDock = LocalPlayerDock.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val clampedProgress = progress.coerceIn(0f, 1f)
-    val pillShape = RoundedCornerShape(24.dp)
-    val primaryTextColor = if (auraColors.isLight) auraColors.textPrimary else Color.White
-    val secondaryTextColor = if (auraColors.isLight) auraColors.textSecondary else Color.White.copy(alpha = 0.70f)
+    val pillShape = RoundedCornerShape(percent = 50)
+    val defaultPrimary = if (auraColors.isLight) auraColors.textPrimary else Color.White
+    val primaryTextColor = echoGlass.resolvedTextColor(defaultPrimary)
+    val secondaryTextColor = primaryTextColor.copy(alpha = 0.70f)
+
+    val pullLift = remember { Animatable(0f) }
+    val swipeThresholdPx = with(density) { MINI_SWIPE_THRESHOLD.toPx() }
+    val pullEasePx = with(density) { MINI_PULL_LIFT_EASE.toPx() }
 
     Box(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                translationY = -pullLift.value
+            },
         contentAlignment = Alignment.CenterStart
     ) {
         LiquidGlassSurface(
             hazeState = hazeState,
             shape = pillShape,
-            cornerRadius = 24.dp,
+            cornerRadius = 28.dp,
             tintColor = auraColors.glassFill,
             blurRadius = customization.glassBlurDp.dp,
             refractionStrength = customization.refractionStrength,
+            glassComponent = GlassComponent.MINI_PLAYER,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(56.dp)
                 .border(
-                    width = 0.85.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(auraColors.glassBorderTop, auraColors.glassBorderBottom)
-                    ),
+                    width = 0.5.dp,
+                    color = Color.White.copy(alpha = 0.10f),
                     shape = pillShape
                 )
-                .springPressScale(interactionSource = interactionSource, pressedScale = 0.98f)
-                .pointerInput(onExpand, onSkipNext, onSkipPrevious) {
+                .springPressScale(interactionSource = interactionSource, pressedScale = 0.985f)
+                .pointerInput(onExpand, onSkipNext, onSkipPrevious, onPullDrag, onPullRelease) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val velocityTracker = VelocityTracker()
+                        velocityTracker.addPosition(down.uptimeMillis, down.position)
                         var totalDx = 0f
                         var totalDy = 0f
-                        var dragging = false
+                        var lockedVertical = false
+                        var lockedHorizontal = false
+                        var pulledTotal = 0f
                         drag(down.id) { change ->
-                            val dx = change.position.x - change.previousPosition.x
-                            val dy = change.position.y - change.previousPosition.y
-                            totalDx += dx
-                            totalDy += dy
-                            if (!dragging && (abs(totalDx) > viewConfiguration.touchSlop || abs(totalDy) > viewConfiguration.touchSlop)) {
-                                dragging = true
+                            val delta = change.positionChange()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            totalDx += delta.x
+                            totalDy += delta.y
+                            if (!lockedVertical && !lockedHorizontal) {
+                                if (abs(totalDx) > viewConfiguration.touchSlop || abs(totalDy) > viewConfiguration.touchSlop) {
+                                    if (totalDy < 0f && abs(totalDx) < -totalDy * MINI_PULL_BIAS) {
+                                        lockedVertical = true
+                                    } else if (abs(totalDx) > abs(totalDy)) {
+                                        lockedHorizontal = true
+                                    }
+                                }
                             }
-                            if (dragging) change.consume()
+                            if (lockedVertical) {
+                                change.consume()
+                                onPullDrag(delta.y)
+                                pulledTotal = (pulledTotal - delta.y).coerceAtLeast(0f)
+                                val liftPx = if (pullEasePx > 0f) {
+                                    MINI_PULL_LIFT_RATE * 2f * pullEasePx * (sqrt(1f + pulledTotal / pullEasePx) - 1f)
+                                } else {
+                                    0f
+                                }
+                                scope.launch { pullLift.snapTo(liftPx) }
+                            } else if (lockedHorizontal) {
+                                change.consume()
+                            }
                         }
-                        if (dragging) {
-                            if (abs(totalDy) >= abs(totalDx) && totalDy < -28f) {
-                                onExpand()
-                            } else if (abs(totalDx) > abs(totalDy) && abs(totalDx) > 56f) {
-                                if (totalDx < 0f) onSkipNext() else onSkipPrevious()
+                        if (lockedVertical) {
+                            val vy = velocityTracker.calculateVelocity().y
+                            onPullRelease(vy)
+                            scope.launch {
+                                pullLift.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.65f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        } else if (lockedHorizontal) {
+                            if (totalDx <= -swipeThresholdPx) {
+                                onSkipNext()
+                            } else if (totalDx >= swipeThresholdPx) {
+                                onSkipPrevious()
                             }
                         }
                     }
@@ -518,14 +584,19 @@ fun FloatingMiniPlayer(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 10.dp, end = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .playerDockArt(dock = playerDock, corner = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         AuraArtwork(
                             artworkUrl = track.artworkUrl,
                             contentDescription = track.title,
-                            cornerRadius = 14.dp,
+                            cornerRadius = 8.dp,
                             decodeSizePx = 256,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -533,20 +604,20 @@ fun FloatingMiniPlayer(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0x66060510)),
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0x55060510)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 DotMatrixEqualizer(
                                     isPlaying = true,
                                     color = Color.White,
-                                    size = 16.dp
+                                    size = 14.dp
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(11.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -565,10 +636,10 @@ fun FloatingMiniPlayer(
                         )
                     }
 
-                    // Play / Pause with 48dp touch target & spring press
+                    // Play / Pause with 40dp glyph slot & spring press
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .springPressScale(pressedScale = 0.86f, onClick = onTogglePlayPause),
                         contentAlignment = Alignment.Center
@@ -581,10 +652,12 @@ fun FloatingMiniPlayer(
                         )
                     }
 
-                    // Skip Next with 48dp touch target & spring press
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    // Skip Next with 40dp glyph slot & spring press
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .springPressScale(pressedScale = 0.86f, onClick = onSkipNext),
                         contentAlignment = Alignment.Center

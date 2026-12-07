@@ -147,16 +147,18 @@ fun LiquidGlassSurface(
     tintColor: Color? = null,
     blurRadius: Dp? = null,
     refractionStrength: Float? = null,
+    glassComponent: GlassComponent? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val appBackdrop = LocalAppBackdrop.current
-    if (appBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && shape is CornerBasedShape) {
+    if (appBackdrop != null && isEchoGlassSupported() && shape is CornerBasedShape) {
         Box(
             modifier = modifier.echoLiquidGlass(
                 shape = shape,
                 applyEdgeEffects = true,
                 tintColor = tintColor,
-                blurRadiusDp = blurRadius?.value
+                blurRadiusDp = blurRadius?.value,
+                component = glassComponent,
             ),
             content = content
         )

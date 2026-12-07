@@ -18,8 +18,28 @@ import com.auramusic.core.ui.motion.springPressScale
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import com.auramusic.core.ui.glass.GlassComponent
+import com.auramusic.core.ui.glass.LocalEchoGlassSettings
+import com.auramusic.core.ui.motion.LocalPlayerDock
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -165,6 +185,7 @@ fun NowPlayingSheet(
     playbackSpeed: Float = 1.0f,
     sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
     isUpgradingQuality: Boolean = false,
+    externalMotion: PlayerSheetMotion? = null,
     onDismiss: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -197,7 +218,33 @@ fun NowPlayingSheet(
     val artworkPalette = rememberArtworkPalette(imageUrl = track.artworkUrl, dark = true)
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
-    val sheetMotion = remember(scope) { PlayerSheetMotion(scope) }
+    val density = LocalDensity.current
+    val sheetMotion = externalMotion ?: remember(scope) { PlayerSheetMotion(scope) }
+    val playerDock = LocalPlayerDock.current
+    val echoGlass = LocalEchoGlassSettings.current
+    val usePlayerGlass = echoGlass.isEnabledFor(GlassComponent.PLAYER)
+
+    DisposableEffect(playerDock) {
+        playerDock?.attached = true
+        onDispose { playerDock?.attached = false }
+    }
+
+    val dockT = playerDock?.openFraction() ?: 1f
+    val docking = playerDock != null && dockT < 0.999f
+    // BitChord DOCK_FADE_LEAD = 0.15f: non-artwork player UI fades out slightly before sleeve lands
+    val dockFade = if (docking) ((dockT - 0.15f) / 0.85f).coerceIn(0f, 1f) else 1f
+    val sleeveLayer = rememberGraphicsLayer()
+    var sleeveRectInWindow by remember { mutableStateOf<Rect?>(null) }
+
+    // BitChord 420ms FastOutSlowInEasing queue/lyrics collapse progress
+    val collapseProgress by animateFloatAsState(
+        targetValue = if (panelMode == PlayerPanelMode.ARTWORK) 0f else 1f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "PlayerPanelCollapse"
+    )
+    // BitChord horizontal swipe skip settle
+    val swipeSettle = remember { Animatable(0f) }
+    val swipeThresholdPx = with(density) { 72.dp.toPx() }
 
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -235,20 +282,37 @@ fun NowPlayingSheet(
         }
     }
 
-    LaunchedEffect(Unit) { sheetMotion.open() }
+    LaunchedEffect(Unit) {
+        if (externalMotion == null) sheetMotion.open()
+    }
 
-    val artworkScaleState = animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.94f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "artworkScale"
+    val portraitArtScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.86f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+        label = "portraitArtworkScale"
+    )
+    val landscapeArtScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.88f,
+        animationSpec = tween(durationMillis = 500, easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)),
+        label = "landscapeArtworkScale"
     )
     val haptics = LocalHapticFeedback.current
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { sheetMotion.fullHeightPx = it.height.toFloat().coerceAtLeast(800f) }
-            .graphicsLayer { translationY = if (sheetMotion.holding) sheetMotion.held else 0f }
+            .then(
+                if (externalMotion == null) {
+                    Modifier
+                        .onSizeChanged { sheetMotion.fullHeightPx = it.height.toFloat().coerceAtLeast(800f) }
+                        .graphicsLayer { translationY = if (sheetMotion.holding) sheetMotion.held else 0f }
+                } else {
+                    Modifier
+                }
+            )
+            .graphicsLayer {
+                alpha = dockFade.coerceAtLeast(if (docking) 1f / 255f else 1f)
+            }
             .pointerInput(Unit) {
                 val velocityTracker = VelocityTracker()
                 detectVerticalDragGestures(
@@ -307,10 +371,58 @@ fun NowPlayingSheet(
                         .fillMaxWidth()
                         .fillMaxHeight(0.54f)
                         .align(Alignment.TopCenter)
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInWindow()
+                            sleeveRectInWindow = Rect(
+                                pos.x,
+                                pos.y,
+                                pos.x + coords.size.width,
+                                pos.y + coords.size.height
+                            )
+                        }
+                        .pointerInput(onSkipNext, onSkipPrevious) {
+                            var dragX = 0f
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (dragX <= -swipeThresholdPx) {
+                                        onSkipNext()
+                                    } else if (dragX >= swipeThresholdPx) {
+                                        onSkipPrevious()
+                                    }
+                                    dragX = 0f
+                                    scope.launch {
+                                        swipeSettle.animateTo(
+                                            0f,
+                                            spring(stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
+                                },
+                                onDragCancel = {
+                                    dragX = 0f
+                                    scope.launch { swipeSettle.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                                },
+                                onHorizontalDrag = { change, amount ->
+                                    change.consume()
+                                    dragX += amount
+                                    scope.launch { swipeSettle.snapTo(dragX * 0.45f) }
+                                }
+                            )
+                        }
                         .graphicsLayer {
-                            val s = artworkScaleState.value
-                            scaleX = s
-                            scaleY = s
+                            val mini = playerDock?.miniArtOnScreen()
+                            val open = sleeveRectInWindow
+                            if (docking && mini != null && open != null && open.width > 0f && open.height > 0f) {
+                                val targetRect = androidx.compose.ui.geometry.lerp(mini, open, dockT)
+                                val scale = (targetRect.width / open.width).coerceAtLeast(0.05f)
+                                scaleX = scale * portraitArtScale
+                                scaleY = scale * portraitArtScale
+                                translationX = (targetRect.center.x - open.center.x) + swipeSettle.value * dockT
+                                translationY = targetRect.center.y - open.center.y
+                            } else {
+                                scaleX = portraitArtScale
+                                scaleY = portraitArtScale
+                                translationX = swipeSettle.value
+                            }
                         }
                 ) {
                     AsyncImage(
@@ -403,11 +515,11 @@ fun NowPlayingSheet(
                                     .fillMaxWidth(0.86f)
                                     .aspectRatio(1f)
                                     .graphicsLayer {
-                                        val s = artworkScaleState.value
+                                        val s = landscapeArtScale
                                         scaleX = s
                                         scaleY = s
                                     }
-                                    .clip(RoundedCornerShape(24.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                             ) {
                                 AsyncImage(
                                     model = heroRequest,
@@ -530,7 +642,7 @@ fun NowPlayingSheet(
                         )
                         Spacer(Modifier.height(14.dp))
                     } else {
-                        // Collapsed mini header for Lyrics & Queue (Screenshot 5)
+                        // Collapsed mini header for Lyrics & Queue (BitChord 54dp thumb + 0.8x title scale)
                         Spacer(Modifier.height(14.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -539,11 +651,20 @@ fun NowPlayingSheet(
                             AuraArtwork(
                                 artworkUrl = track.artworkUrl,
                                 contentDescription = track.title,
-                                cornerRadius = 10.dp,
-                                modifier = Modifier.size(48.dp)
+                                cornerRadius = 8.dp,
+                                modifier = Modifier.size(54.dp)
                             )
                             Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .graphicsLayer {
+                                        val s = 1f - 0.14f * collapseProgress
+                                        scaleX = s
+                                        scaleY = s
+                                        transformOrigin = TransformOrigin(0f, 0.5f)
+                                    }
+                            ) {
                                 Text(
                                     text = track.title,
                                     style = MaterialTheme.typography.titleMedium,

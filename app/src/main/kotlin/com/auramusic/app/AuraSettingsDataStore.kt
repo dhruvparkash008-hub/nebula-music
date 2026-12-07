@@ -49,6 +49,9 @@ object AuraSettingsDataStore {
     private val KEY_GLASS_PLAYER      = booleanPreferencesKey("aura_glass_player")
     private val KEY_GLASS_MINIPLAYER  = booleanPreferencesKey("aura_glass_miniplayer")
     private val KEY_GLASS_NAVBAR      = booleanPreferencesKey("aura_glass_navbar")
+    private val KEY_GLASS_VIBRANCY    = floatPreferencesKey("aura_glass_vibrancy")
+    private val KEY_GLASS_TINT_COLOR  = intPreferencesKey("aura_glass_tint_color")
+    private val KEY_GLASS_TEXT_COLOR  = intPreferencesKey("aura_glass_text_color")
 
     // ── Readers ───────────────────────────────────────────────────────────────
     fun wifiQuality(ctx: Context): Flow<String>   = ctx.settingsDataStore.data.map { it[KEY_WIFI_QUALITY] ?: "Lossless" }
@@ -79,15 +82,18 @@ object AuraSettingsDataStore {
     fun hideVolumeBar(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_HIDE_VOL_BAR] ?: false }
     fun stopTaskRemoved(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_STOP_TASK_REMOVED] ?: false }
     fun nerdStats(ctx: Context): Flow<Boolean>    = ctx.settingsDataStore.data.map { it[KEY_NERD_STATS] ?: false }
-    fun glassBlurRadius(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_BLUR_RADIUS] ?: 12f }
+    fun glassBlurRadius(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_BLUR_RADIUS] ?: 8f }
     fun glassLensHeight(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_LENS_HEIGHT] ?: 0.5f }
     fun glassLensAmount(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_LENS_AMOUNT] ?: 0.5f }
-    fun glassOpacity(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_OPACITY] ?: 0.34f }
+    fun glassOpacity(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_OPACITY] ?: 0.4f }
     fun glassChromatic(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_CHROMATIC] ?: true }
     fun glassDepth(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_DEPTH] ?: true }
     fun glassPlayer(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_PLAYER] ?: true }
     fun glassMiniPlayer(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_MINIPLAYER] ?: true }
     fun glassNavBar(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_NAVBAR] ?: true }
+    fun glassVibrancy(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_VIBRANCY] ?: 1f }
+    fun glassTintColor(ctx: Context): Flow<Int> = ctx.settingsDataStore.data.map { it[KEY_GLASS_TINT_COLOR] ?: 0 }
+    fun glassTextColor(ctx: Context): Flow<Int> = ctx.settingsDataStore.data.map { it[KEY_GLASS_TEXT_COLOR] ?: 0 }
 
     // ── Writers ───────────────────────────────────────────────────────────────
     suspend fun setWifiQuality(ctx: Context, v: String)      = ctx.settingsDataStore.edit { it[KEY_WIFI_QUALITY] = v }
@@ -127,4 +133,7 @@ object AuraSettingsDataStore {
     suspend fun setGlassPlayer(ctx: Context, v: Boolean)     = ctx.settingsDataStore.edit { it[KEY_GLASS_PLAYER] = v }
     suspend fun setGlassMiniPlayer(ctx: Context, v: Boolean) = ctx.settingsDataStore.edit { it[KEY_GLASS_MINIPLAYER] = v }
     suspend fun setGlassNavBar(ctx: Context, v: Boolean)     = ctx.settingsDataStore.edit { it[KEY_GLASS_NAVBAR] = v }
+    suspend fun setGlassVibrancy(ctx: Context, v: Float)     = ctx.settingsDataStore.edit { it[KEY_GLASS_VIBRANCY] = v }
+    suspend fun setGlassTintColor(ctx: Context, v: Int)      = ctx.settingsDataStore.edit { it[KEY_GLASS_TINT_COLOR] = v }
+    suspend fun setGlassTextColor(ctx: Context, v: Int)      = ctx.settingsDataStore.edit { it[KEY_GLASS_TEXT_COLOR] = v }
 }
