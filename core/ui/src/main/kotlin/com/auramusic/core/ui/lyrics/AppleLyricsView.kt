@@ -1,6 +1,5 @@
 package com.auramusic.core.ui.lyrics
 
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -38,10 +37,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -63,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import com.auramusic.core.model.LyricLine
 import com.auramusic.core.model.LyricsResult
 import com.auramusic.core.ui.glass.LiquidGlassSurface
+import com.auramusic.core.ui.glass.LocalEchoGlassSettings
+import com.auramusic.core.ui.glass.resolvedTextColor
 import com.auramusic.core.ui.theme.AuraTheme
 import com.auramusic.core.ui.theme.LocalUiCustomization
 import dev.chrisbanes.haze.HazeState
@@ -98,13 +99,16 @@ fun AppleLyricsView(
     val haptics = LocalHapticFeedback.current
     val customization = LocalUiCustomization.current
     val auraColors = AuraTheme.colors
+    val echoGlass = LocalEchoGlassSettings.current
+    val glassTextColor = echoGlass.resolvedTextColor(auraColors.textPrimary)
 
     var isUserScrolling by remember { mutableStateOf(false) }
 
-    val activeIndex by remember(lyrics.lines, currentPositionMs) {
+    val currentPositionState = rememberUpdatedState(currentPositionMs)
+    val activeIndex by remember(lyrics.lines, lyrics.isSynced) {
         derivedStateOf {
             if (!lyrics.isSynced) return@derivedStateOf -1
-            findActiveLineIndex(lyrics.lines, currentPositionMs)
+            findActiveLineIndex(lyrics.lines, currentPositionState.value)
         }
     }
 
@@ -194,7 +198,6 @@ fun AppleLyricsView(
                 tintColor = auraColors.glassFill,
                 blurRadius = customization.glassBlurDp.coerceAtMost(24f).dp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(24.dp))
                     .clickable {
                         if (customization.hapticFeedbackEnabled) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -225,7 +228,7 @@ fun AppleLyricsView(
                     Text(
                         text = "Sync",
                         style = MaterialTheme.typography.labelLarge,
-                        color = auraColors.textPrimary
+                        color = glassTextColor
                     )
                 }
             }
@@ -260,18 +263,11 @@ private fun LyricLineItem(
             !isSynced -> 0.88f
             isActive -> 1.0f
             disableBlur -> 0.65f
-            else -> 0.42f
+            else -> 0.35f
         },
         animationSpec = tween(durationMillis = 280),
         label = "LyricLineAlpha"
     )
-
-    val nearBlur = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) androidx.compose.ui.graphics.BlurEffect(3.2f, 3.2f) else null
-    }
-    val farBlur = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) androidx.compose.ui.graphics.BlurEffect(6.4f, 6.4f) else null
-    }
 
     val baseTextStyle = MaterialTheme.typography.headlineMedium.copy(
         fontSize = fontSizeSp.sp,
@@ -301,11 +297,6 @@ private fun LyricLineItem(
             scaleY = s
             transformOrigin = TransformOrigin(0f, 0.5f)
             alpha = alphaState.value
-            renderEffect = when {
-                Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isActive || disableBlur -> null
-                distanceFromActive == 1 -> nearBlur
-                else -> farBlur
-            }
         }
         .clickable(
             interactionSource = interactionSource,

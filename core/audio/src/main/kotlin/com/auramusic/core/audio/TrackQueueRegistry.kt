@@ -32,6 +32,14 @@ class TrackQueueRegistry @Inject constructor() {
         _queue.value = _queue.value + track
     }
 
+    fun insertInQueue(index: Int, track: Track) {
+        tracksById[track.id] = track
+        val current = _queue.value.toMutableList()
+        val safeIndex = index.coerceIn(0, current.size)
+        current.add(safeIndex, track)
+        _queue.value = current
+    }
+
     fun getTrack(id: String): Track? = tracksById[id]
 
     fun setResolvedStream(trackId: String, stream: ResolvedStream) {

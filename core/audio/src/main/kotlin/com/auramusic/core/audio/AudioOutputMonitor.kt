@@ -57,6 +57,14 @@ class AudioOutputMonitor @Inject constructor(
             _resumeOnBluetoothEnabledState.value = value
         }
 
+    private val _automixEnabledState = MutableStateFlow(false)
+    val automixEnabledState: StateFlow<Boolean> = _automixEnabledState.asStateFlow()
+    var automixEnabled: Boolean
+        get() = _automixEnabledState.value
+        set(value) {
+            _automixEnabledState.value = value
+        }
+
     private val _bluetoothConnectedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val bluetoothConnectedEvents: SharedFlow<Unit> = _bluetoothConnectedEvents.asSharedFlow()
 

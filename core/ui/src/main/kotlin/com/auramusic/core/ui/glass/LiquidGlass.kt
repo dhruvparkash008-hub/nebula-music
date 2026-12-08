@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -76,7 +75,7 @@ private const val QUICK_LIQUID_AGSL = """
         float directional = max(0.0, dot(normalDir, lightDir));
         float fresnel = pow(bezel, 2.2) * (0.14 + 0.22 * directional);
 
-        half3 rgb = half3(cr.r, cg.g, cb.b) + half3(fresnel * 1.05, fresnel * 0.96, fresnel * 0.82);
+        half3 rgb = half3(cr.r, cg.g, cb.b) + half3(fresnel);
         return half4(clamp(rgb, 0.0, 1.0), cg.a);
     }
 """
@@ -125,16 +124,7 @@ fun Modifier.liquidGlass(
     }
 
     glassLayer
-        .border(width = 1.dp, brush = borderBrush, shape = shape)
-        .drawWithContent {
-            drawContent()
-            drawLine(
-                color = resolvedTop.copy(alpha = 0.40f),
-                start = Offset(0f, 1.dp.toPx()),
-                end = Offset(size.width, 1.dp.toPx()),
-                strokeWidth = 1.dp.toPx()
-            )
-        }
+        .border(width = 0.5.dp, brush = borderBrush, shape = shape)
 }
 
 @Composable
@@ -157,7 +147,6 @@ fun LiquidGlassSurface(
                 shape = shape,
                 applyEdgeEffects = true,
                 tintColor = tintColor,
-                blurRadiusDp = blurRadius?.value,
                 component = glassComponent,
             ),
             content = content
@@ -192,7 +181,7 @@ fun LiquidGlassSurface(
     Box(
         modifier = modifier
             .clip(shape)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
+            .border(width = 0.5.dp, brush = borderBrush, shape = shape)
     ) {
         val backdropModifier = if (hazeState != null) {
             Modifier

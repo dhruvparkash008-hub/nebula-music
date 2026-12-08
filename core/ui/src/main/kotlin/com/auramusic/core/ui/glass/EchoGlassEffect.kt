@@ -1,6 +1,7 @@
 package com.auramusic.core.ui.glass
 
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -96,11 +97,20 @@ fun Modifier.echoLiquidGlass(
 ): Modifier {
     val backdrop = LocalAppBackdrop.current
     val echoGlass = LocalEchoGlassSettings.current
-    if (backdrop == null || !isEchoGlassSupported()) return this
+    val auraColors = AuraTheme.colors
+    val adaptiveTint = if (auraColors.obsidian.luminance() > 0.5f) Color(0xFFFAFAFA) else Color(0xFF121212)
+    val resolvedTint = when {
+        tintColor != null && tintColor != Color.Unspecified -> tintColor
+        echoGlass.surfaceTintColor != Color.Unspecified -> echoGlass.surfaceTintColor
+        else -> adaptiveTint
+    }
+    val isComponentGlassActive = component?.let { echoGlass.isEnabledFor(it) } ?: echoGlass.globalEnabled
+    if (backdrop == null || !isEchoGlassSupported() || !isComponentGlassActive) {
+        return this.background(resolvedTint.copy(alpha = 0.88f), shape)
+    }
 
     val customization = LocalUiCustomization.current
     val mat = customization.liquidMaterial
-    val isComponentGlassActive = component?.let { echoGlass.isEnabledFor(it) } ?: echoGlass.globalEnabled
     val resolvedBlur = (blurRadiusDp ?: echoGlass.blurRadiusDp.takeIf { it >= 0f } ?: mat.blurDp).coerceIn(0f, 100f)
     val resolutionScale = echoGlassResolutionScale(resolvedBlur)
     val density = LocalDensity.current
@@ -108,13 +118,6 @@ fun Modifier.echoLiquidGlass(
     val lensHeightPx = with(density) { (echoGlass.lensHeight * LENS_MAX_DP).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (echoGlass.lensAmount * LENS_MAX_DP).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
 
-    val auraColors = AuraTheme.colors
-    val adaptiveTint = if (auraColors.obsidian.luminance() > 0.5f) Color(0xFFFAFAFA) else Color(0xFF121212)
-    val resolvedTint = when {
-        tintColor != null -> tintColor
-        echoGlass.surfaceTintColor != Color.Unspecified -> echoGlass.surfaceTintColor
-        else -> adaptiveTint
-    }
     val resolvedOpacity = (surfaceOpacity ?: echoGlass.surfaceOpacity).coerceIn(0f, 1f)
     val saturation = echoGlassSaturation(echoGlass.vibrancy)
 
@@ -122,81 +125,63 @@ fun Modifier.echoLiquidGlass(
     // and updateEffects() does not rebuild RuntimeShader / BlurEffect on unrelated recompositions.
     val shapeLambda = remember<() -> Shape>(
         shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
-        isComponentGlassActive, echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
+        echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
     ) {
         { shape }
     }
 
     val effectsLambda = remember<BackdropEffectScope.() -> Unit>(
         shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
-        isComponentGlassActive, echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
+        echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
     ) {
-        if (!isComponentGlassActive) {
-            // When Liquid Glass is turned OFF for this component, keep a clean frosted blur without lens refraction.
-            {
-                if (blurPx > 0f) blur(blurPx.coerceAtLeast(1f))
+        {
+            if (saturation != 1f) {
+                colorControls(saturation = saturation)
             }
-        } else {
-            {
-                if (saturation != 1f) {
-                    colorControls(saturation = saturation)
-                }
-                if (blurPx > 0f) {
-                    blur(blurPx)
-                }
-                if (applyEdgeEffects &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    size.isSpecified &&
-                    size.width > 0f &&
-                    size.height > 0f &&
-                    (lensHeightPx > 0f || lensAmountPx > 0f)
-                ) {
-                    lens(
-                        refractionHeight = lensHeightPx,
-                        refractionAmount = lensAmountPx,
-                        depthEffect = echoGlass.depthEffect,
-                        chromaticAberration = echoGlass.chromaticAberration && mat.chromaticAberration > 0.01f
-                    )
-                }
+            if (blurPx > 0f) {
+                blur(blurPx)
+            }
+            if (applyEdgeEffects &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                size.isSpecified &&
+                size.width > 0f &&
+                size.height > 0f &&
+                (lensHeightPx > 0f || lensAmountPx > 0f)
+            ) {
+                lens(
+                    refractionHeight = lensHeightPx,
+                    refractionAmount = lensAmountPx,
+                    depthEffect = echoGlass.depthEffect,
+                    chromaticAberration = echoGlass.chromaticAberration
+                )
             }
         }
     }
 
     val highlightLambda = remember<(() -> Highlight?)?>(
         shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
-        isComponentGlassActive, echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
+        echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
     ) {
-        if (isComponentGlassActive && applyEdgeEffects) ({ Highlight.Default }) else null
+        if (applyEdgeEffects) ({ Highlight.Default }) else null
     }
 
     val shadowLambda = remember<(() -> Shadow?)?>(
         shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
-        isComponentGlassActive, echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
+        echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
     ) {
-        if (isComponentGlassActive && applyEdgeEffects) ({ Shadow.Default }) else null
+        if (applyEdgeEffects) ({ Shadow.Default }) else null
     }
 
     val onDrawSurfaceLambda = remember<DrawScope.() -> Unit>(
         shape, resolvedBlur, lensHeightPx, lensAmountPx, resolvedOpacity, resolvedTint,
-        isComponentGlassActive, echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
+        echoGlass.depthEffect, echoGlass.chromaticAberration, saturation
     ) {
-        if (!isComponentGlassActive) {
-            {
-                if (resolvedOpacity > 0f) {
-                    drawRect(
-                        color = resolvedTint.copy(alpha = resolvedOpacity.coerceAtLeast(0.45f)),
-                        size = size
-                    )
-                }
-            }
-        } else {
-            {
-                if (resolvedOpacity > 0f) {
-                    drawRect(
-                        color = resolvedTint.copy(alpha = resolvedOpacity),
-                        size = size
-                    )
-                }
+        {
+            if (resolvedOpacity > 0f) {
+                drawRect(
+                    color = resolvedTint.copy(alpha = resolvedOpacity),
+                    size = size
+                )
             }
         }
     }

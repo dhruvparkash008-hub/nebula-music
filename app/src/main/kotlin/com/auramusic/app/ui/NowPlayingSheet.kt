@@ -5,41 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
-import androidx.core.content.ContextCompat
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.basicMarquee
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.request.ImageRequest
-import coil3.request.crossfade
-import com.auramusic.core.ui.motion.springPressScale
-import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
-import com.auramusic.core.ui.glass.GlassComponent
-import com.auramusic.core.ui.glass.LocalEchoGlassSettings
-import com.auramusic.core.ui.motion.LocalPlayerDock
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -48,8 +21,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -79,16 +55,14 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeartBroken
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -103,6 +77,8 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -113,14 +89,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -130,20 +103,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.auramusic.app.AuraSettingsDataStore
 import com.auramusic.core.model.LyricsResult
 import com.auramusic.core.model.PlaybackAudioInfo
@@ -151,21 +140,26 @@ import com.auramusic.core.model.SleepTimerOption
 import com.auramusic.core.model.Track
 import com.auramusic.core.ui.components.AuraArtwork
 import com.auramusic.core.ui.components.TrackRow
+import com.auramusic.core.ui.glass.GlassComponent
+import com.auramusic.core.ui.glass.LocalEchoGlassSettings
 import com.auramusic.core.ui.lyrics.AppleLyricsView
 import com.auramusic.core.ui.lyrics.WordSyncedLyricsPreviewLine
 import com.auramusic.core.ui.motion.AudioQualityBadge
 import com.auramusic.core.ui.motion.AuraCanvasArtwork
+import com.auramusic.core.ui.motion.LocalPlayerDock
 import com.auramusic.core.ui.motion.MeshGradientBackground
 import com.auramusic.core.ui.motion.PlayerSheetMotion
-import com.auramusic.core.ui.motion.ShaderGradientPaisleyBackdrop
+import com.auramusic.core.ui.motion.springPressScale
 import com.auramusic.core.ui.reactbits.ElasticScrubber
 import com.auramusic.core.ui.theme.AuraTheme
-import com.auramusic.core.ui.theme.rememberArtworkPalette
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 private enum class PlayerPanelMode { ARTWORK, LYRICS, QUEUE }
 
@@ -214,8 +208,8 @@ fun NowPlayingSheet(
     val hideVolumeBar by AuraSettingsDataStore.hideVolumeBar(context).collectAsStateWithLifecycle(initialValue = false)
     val animatedCanvas by AuraSettingsDataStore.animatedCanvas(context).collectAsStateWithLifecycle(initialValue = true)
     val showNerdStats by AuraSettingsDataStore.nerdStats(context).collectAsStateWithLifecycle(initialValue = false)
+    val fullBleed by AuraSettingsDataStore.fullBleed(context).collectAsStateWithLifecycle(initialValue = true)
 
-    val artworkPalette = rememberArtworkPalette(imageUrl = track.artworkUrl, dark = true)
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -229,15 +223,10 @@ fun NowPlayingSheet(
         onDispose { playerDock?.attached = false }
     }
 
-    val dockT = playerDock?.openFraction() ?: 1f
-    val docking = playerDock != null && dockT < 0.999f
-    // BitChord DOCK_FADE_LEAD = 0.15f: non-artwork player UI fades out slightly before sleeve lands
-    val dockFade = if (docking) ((dockT - 0.15f) / 0.85f).coerceIn(0f, 1f) else 1f
-    val sleeveLayer = rememberGraphicsLayer()
     var sleeveRectInWindow by remember { mutableStateOf<Rect?>(null) }
 
-    // BitChord 420ms FastOutSlowInEasing queue/lyrics collapse progress
-    val collapseProgress by animateFloatAsState(
+    // BitChord 420ms FastOutSlowInEasing queue/lyrics collapse progress (read in graphicsLayer only)
+    val collapseProgressState = animateFloatAsState(
         targetValue = if (panelMode == PlayerPanelMode.ARTWORK) 0f else 1f,
         animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "PlayerPanelCollapse"
@@ -286,17 +275,56 @@ fun NowPlayingSheet(
         if (externalMotion == null) sheetMotion.open()
     }
 
-    val portraitArtScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.86f,
+    // Only shrink to 0.86f on pause when in rounded-card mode (!fullBleed); full-bleed stays 1f
+    val portraitArtScaleState = animateFloatAsState(
+        targetValue = if (isPlaying || fullBleed) 1f else 0.86f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
         label = "portraitArtworkScale"
     )
-    val landscapeArtScale by animateFloatAsState(
+    val landscapeArtScaleState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.88f,
         animationSpec = tween(durationMillis = 500, easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)),
         label = "landscapeArtworkScale"
     )
     val haptics = LocalHapticFeedback.current
+
+    // 16-stop smootherStep (6t^5 - 15t^4 + 10t^3) alpha feathering over bottom 42% of hero artwork
+    val heroFeatherStops = remember {
+        Array(16) { i ->
+            val t = i / 15f
+            val smootherStep = t * t * t * (t * (t * 6f - 15f) + 10f)
+            (0.58f + 0.42f * t) to Color.Black.copy(alpha = 1f - smootherStep)
+        }
+    }
+
+    // 8-stop top status-bar scrim so status icons & "Playing from Queue" remain crisp over bright covers
+    val topScrimStops = remember {
+        Array(8) { i ->
+            val t = i / 7f
+            val alpha = 0.56f * (1f - t) * (1f - t)
+            t to Color.Black.copy(alpha = alpha)
+        }
+    }
+
+    val sheetDismissDragModifier = Modifier.pointerInput(sheetMotion, onDismiss) {
+        val velocityTracker = VelocityTracker()
+        detectVerticalDragGestures(
+            onDragEnd = {
+                val velocityY = velocityTracker.calculateVelocity().y
+                velocityTracker.resetTracking()
+                sheetMotion.release(velocityY, onClosed = onDismiss)
+            },
+            onDragCancel = {
+                velocityTracker.resetTracking()
+                sheetMotion.open()
+            },
+            onVerticalDrag = { change, dragAmount ->
+                change.consume()
+                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                sheetMotion.drag(dragAmount)
+            }
+        )
+    }
 
     Box(
         modifier = modifier
@@ -311,175 +339,212 @@ fun NowPlayingSheet(
                 }
             )
             .graphicsLayer {
+                val dockT = playerDock?.openFraction() ?: 1f
+                val docking = playerDock != null && dockT < 0.999f
+                // BitChord DOCK_FADE_LEAD = 0.15f: non-artwork player UI fades out slightly before sleeve lands
+                val dockFade = if (docking) ((dockT - 0.15f) / 0.85f).coerceIn(0f, 1f) else 1f
                 alpha = dockFade.coerceAtLeast(if (docking) 1f / 255f else 1f)
             }
-            .pointerInput(Unit) {
-                val velocityTracker = VelocityTracker()
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        val velocityY = velocityTracker.calculateVelocity().y
-                        velocityTracker.resetTracking()
-                        sheetMotion.release(velocityY, onClosed = onDismiss)
-                    },
-                    onDragCancel = {
-                        velocityTracker.resetTracking()
-                        sheetMotion.open()
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        sheetMotion.drag(dragAmount)
-                    }
-                )
-            }
     ) {
-        // 1. Dynamic artwork mesh backdrop (lightweight GPU haze source)
+        // 1. Dynamic artwork mesh backdrop (pauses cleanly when overlays are open)
         MeshGradientBackground(
             artworkUrl = track.artworkUrl,
+            paused = showPlayerOptionsMenu || showAudioOutputSheet || showSleepDialog,
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(state = hazeState)
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            artworkPalette.background.copy(alpha = 0.45f),
-                            artworkPalette.wash.copy(alpha = 0.78f),
-                            artworkPalette.background.copy(alpha = 0.92f)
-                        )
-                    )
-                )
         )
 
         // 2. Responsive Layout (Portrait 1-column vs Landscape/Tablet 2-column)
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpandedLayout = maxWidth >= 600.dp
 
-            // Full-bleed top hero artwork when in ARTWORK mode on portrait screens
-            if (!isExpandedLayout && panelMode == PlayerPanelMode.ARTWORK) {
+            // Full-bleed (or rounded-card) portrait hero artwork in ARTWORK mode
+            AnimatedVisibility(
+                visible = !isExpandedLayout && panelMode == PlayerPanelMode.ARTWORK,
+                enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(420, easing = FastOutSlowInEasing)),
+                modifier = Modifier.fillMaxSize()
+            ) {
                 val heroRequest = remember(track.artworkUrl, context) {
                     ImageRequest.Builder(context)
                         .data(track.artworkUrl)
+                        .size(1080)
                         .crossfade(280)
                         .build()
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.54f)
-                        .align(Alignment.TopCenter)
-                        .onGloballyPositioned { coords ->
-                            val pos = coords.positionInWindow()
-                            sleeveRectInWindow = Rect(
-                                pos.x,
-                                pos.y,
-                                pos.x + coords.size.width,
-                                pos.y + coords.size.height
-                            )
-                        }
-                        .pointerInput(onSkipNext, onSkipPrevious) {
-                            var dragX = 0f
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    if (dragX <= -swipeThresholdPx) {
-                                        onSkipNext()
-                                    } else if (dragX >= swipeThresholdPx) {
-                                        onSkipPrevious()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Un-transformed outer slot holds onGloballyPositioned so open rect never chases translationY
+                    val outerSlotModifier = if (fullBleed) {
+                        Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.54f)
+                            .align(Alignment.TopCenter)
+                    } else {
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 64.dp, start = 30.dp, end = 30.dp)
+                            .widthIn(max = 500.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                    }
+                    Box(
+                        modifier = outerSlotModifier
+                            .onGloballyPositioned { coords ->
+                                val pos = coords.positionInWindow()
+                                sleeveRectInWindow = Rect(
+                                    pos.x,
+                                    pos.y,
+                                    pos.x + coords.size.width,
+                                    pos.y + coords.size.height
+                                )
+                            }
+                            .then(sheetDismissDragModifier)
+                    ) {
+                        val innerModifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(onSkipNext, onSkipPrevious) {
+                                var dragX = 0f
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        if (dragX <= -swipeThresholdPx) {
+                                            onSkipNext()
+                                        } else if (dragX >= swipeThresholdPx) {
+                                            onSkipPrevious()
+                                        }
+                                        dragX = 0f
+                                        scope.launch {
+                                            swipeSettle.animateTo(
+                                                0f,
+                                                spring(stiffness = Spring.StiffnessMediumLow)
+                                            )
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        dragX = 0f
+                                        scope.launch {
+                                            swipeSettle.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                        }
+                                    },
+                                    onHorizontalDrag = { change, amount ->
+                                        change.consume()
+                                        dragX += amount
+                                        scope.launch { swipeSettle.snapTo(dragX * 0.45f) }
                                     }
-                                    dragX = 0f
-                                    scope.launch {
-                                        swipeSettle.animateTo(
-                                            0f,
-                                            spring(stiffness = Spring.StiffnessMediumLow)
-                                        )
-                                    }
-                                },
-                                onDragCancel = {
-                                    dragX = 0f
-                                    scope.launch { swipeSettle.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
-                                },
-                                onHorizontalDrag = { change, amount ->
-                                    change.consume()
-                                    dragX += amount
-                                    scope.launch { swipeSettle.snapTo(dragX * 0.45f) }
+                                )
+                            }
+                            .graphicsLayer {
+                                val dockT = playerDock?.openFraction() ?: 1f
+                                val docking = playerDock != null && dockT < 0.999f
+                                val mini = playerDock?.miniArtOnScreen()
+                                val open = sleeveRectInWindow
+                                val artScale = portraitArtScaleState.value
+                                if (docking && mini != null && open != null && open.width > 0f && open.height > 0f) {
+                                    val targetRect = androidx.compose.ui.geometry.lerp(mini, open, dockT)
+                                    val scale = (targetRect.width / open.width).coerceAtLeast(0.05f)
+                                    scaleX = scale * artScale
+                                    scaleY = scale * artScale
+                                    translationX = (targetRect.center.x - open.center.x) + swipeSettle.value * dockT
+                                    translationY = targetRect.center.y - open.center.y
+                                } else {
+                                    scaleX = artScale
+                                    scaleY = artScale
+                                    translationX = swipeSettle.value
                                 }
+                            }
+                            .let { base ->
+                                if (fullBleed) {
+                                    base
+                                        .graphicsLayer {
+                                            compositingStrategy = CompositingStrategy.Offscreen
+                                        }
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    colorStops = heroFeatherStops,
+                                                    startY = 0f,
+                                                    endY = size.height
+                                                ),
+                                                blendMode = BlendMode.DstIn
+                                            )
+                                        }
+                                } else {
+                                    base.clip(RoundedCornerShape(12.dp))
+                                }
+                            }
+
+                        Box(modifier = innerModifier) {
+                            AsyncImage(
+                                model = heroRequest,
+                                contentDescription = track.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
                             )
-                        }
-                        .graphicsLayer {
-                            val mini = playerDock?.miniArtOnScreen()
-                            val open = sleeveRectInWindow
-                            if (docking && mini != null && open != null && open.width > 0f && open.height > 0f) {
-                                val targetRect = androidx.compose.ui.geometry.lerp(mini, open, dockT)
-                                val scale = (targetRect.width / open.width).coerceAtLeast(0.05f)
-                                scaleX = scale * portraitArtScale
-                                scaleY = scale * portraitArtScale
-                                translationX = (targetRect.center.x - open.center.x) + swipeSettle.value * dockT
-                                translationY = targetRect.center.y - open.center.y
-                            } else {
-                                scaleX = portraitArtScale
-                                scaleY = portraitArtScale
-                                translationX = swipeSettle.value
+                            if (animatedCanvas) {
+                                AuraCanvasArtwork(
+                                    canvasUrl = canvasUrl,
+                                    isPlaying = isPlaying,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
-                ) {
-                    AsyncImage(
-                        model = heroRequest,
-                        contentDescription = track.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (animatedCanvas) {
-                        AuraCanvasArtwork(
-                            canvasUrl = canvasUrl,
-                            isPlaying = isPlaying,
-                            modifier = Modifier.fillMaxSize()
+                    }
+
+                    // 8-stop top status-bar scrim for crisp status icons & "Playing from Queue"
+                    if (fullBleed) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(128.dp)
+                                .align(Alignment.TopCenter)
+                                .background(Brush.verticalGradient(colorStops = topScrimStops))
                         )
                     }
-                    // Seamless dissolve into the mesh backdrop
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.45f)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        artworkPalette.wash.copy(alpha = 0.85f),
-                                        artworkPalette.background.copy(alpha = 0.95f)
-                                    )
-                                )
-                            )
-                    )
                 }
             }
 
-            // 3. Main Foreground Column
+            // 3. Main Foreground Column (30.dp horizontal gutter, 560.dp max width)
             Column(
                 modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 560.dp)
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top Pill Handle (48dp accessible hit area)
-                Box(
+                // Top Pill Handle + dismiss drag zone
+                Column(
                     modifier = Modifier
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 24.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .then(sheetDismissDragModifier),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(38.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.45f))
-                    )
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.45f))
+                        )
+                    }
+
+                    if (isExpandedLayout || panelMode == PlayerPanelMode.ARTWORK) {
+                        Text(
+                            text = "Playing from Queue",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
+                    }
                 }
 
                 if (isExpandedLayout) {
@@ -490,7 +555,7 @@ fun NowPlayingSheet(
                         horizontalArrangement = Arrangement.spacedBy(28.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left Column: Artwork + Playing from Queue + Best Part
+                        // Left Column: Artwork + Best Part
                         Column(
                             modifier = Modifier
                                 .weight(0.46f)
@@ -498,15 +563,10 @@ fun NowPlayingSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text(
-                                text = "Playing from Queue",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.78f)
-                            )
-                            Spacer(Modifier.height(10.dp))
                             val heroRequest = remember(track.artworkUrl, context) {
                                 ImageRequest.Builder(context)
                                     .data(track.artworkUrl)
+                                    .size(1080)
                                     .crossfade(280)
                                     .build()
                             }
@@ -515,7 +575,7 @@ fun NowPlayingSheet(
                                     .fillMaxWidth(0.86f)
                                     .aspectRatio(1f)
                                     .graphicsLayer {
-                                        val s = landscapeArtScale
+                                        val s = landscapeArtScaleState.value
                                         scaleX = s
                                         scaleY = s
                                     }
@@ -578,6 +638,7 @@ fun NowPlayingSheet(
                                 track = track,
                                 panelMode = panelMode,
                                 isPlaying = isPlaying,
+                                usePlayerGlass = usePlayerGlass,
                                 positionMsFlow = positionMsFlow,
                                 durationMs = durationMs,
                                 audioInfo = audioInfo,
@@ -625,107 +686,117 @@ fun NowPlayingSheet(
                         }
                     }
                 } else {
-                    if (panelMode == PlayerPanelMode.ARTWORK) {
-                        Text(
-                            text = "Playing from Queue",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f)
-                        )
-                        // Push controls to the lower half below the full-bleed hero
-                        Spacer(Modifier.weight(1f))
-
-                        NowPlayingBestPartPill(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSeekTo((durationMs * 0.35f).toLong())
-                            }
-                        )
-                        Spacer(Modifier.height(14.dp))
-                    } else {
-                        // Collapsed mini header for Lyrics & Queue (BitChord 54dp thumb + 0.8x title scale)
-                        Spacer(Modifier.height(14.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AuraArtwork(
-                                artworkUrl = track.artworkUrl,
-                                contentDescription = track.title,
-                                cornerRadius = 8.dp,
-                                modifier = Modifier.size(54.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
+                    // Smooth 420ms FastOutSlowInEasing transition between Artwork spacer and Lyrics/Queue
+                    AnimatedContent(
+                        targetState = panelMode == PlayerPanelMode.ARTWORK,
+                        transitionSpec = {
+                            fadeIn(tween(420, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(420, easing = FastOutSlowInEasing))
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        label = "PortraitPanelTransition"
+                    ) { isArtwork ->
+                        if (isArtwork) {
                             Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .graphicsLayer {
-                                        val s = 1f - 0.14f * collapseProgress
-                                        scaleX = s
-                                        scaleY = s
-                                        transformOrigin = TransformOrigin(0f, 0.5f)
-                                    }
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom
                             ) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                NowPlayingBestPartPill(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSeekTo((durationMs * 0.35f).toLong())
+                                    }
                                 )
-                                Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                Spacer(Modifier.height(14.dp))
+                            }
+                        } else {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                // Collapsed mini header for Lyrics & Queue (BitChord 54dp thumb + header dismiss drag)
+                                Spacer(Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(sheetDismissDragModifier),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AuraArtwork(
+                                        artworkUrl = track.artworkUrl,
+                                        contentDescription = track.title,
+                                        cornerRadius = 8.dp,
+                                        modifier = Modifier.size(54.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .graphicsLayer {
+                                                val s = 1f - 0.14f * collapseProgressState.value
+                                                scaleX = s
+                                                scaleY = s
+                                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                            }
+                                    ) {
+                                        Text(
+                                            text = track.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.72f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    GlassDiscPair(
+                                        isLiked = track.isLiked,
+                                        usePlayerGlass = usePlayerGlass,
+                                        onToggleLike = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleLike()
+                                        },
+                                        onShowOptions = { showPlayerOptionsMenu = true }
+                                    )
+                                }
+
+                                Spacer(Modifier.height(12.dp))
+
+                                NowPlayingPanelHost(
+                                    panelMode = panelMode,
+                                    track = track,
+                                    queue = queue,
+                                    lyrics = lyrics,
+                                    positionMsFlow = positionMsFlow,
+                                    hazeState = hazeState,
+                                    onSeekTo = onSeekTo,
+                                    onShowStatsForNerds = onShowStatsForNerds,
+                                    onTranslateLyrics = onTranslateLyrics,
+                                    onPlayQueueTrack = onPlayQueueTrack,
+                                    onMoveQueueItem = { from, to ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onMoveQueueItem(from, to)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
-                            CircleIconButton(
-                                icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                tint = if (track.isLiked) AuraTheme.colors.losslessGold else Color.White,
-                                contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleLike()
-                                }
-                            )
-                            CircleIconButton(
-                                icon = Icons.Rounded.MoreHoriz,
-                                tint = Color.White,
-                                contentDescription = "More options",
-                                onClick = { showPlayerOptionsMenu = true }
-                            )
                         }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        NowPlayingPanelHost(
-                            panelMode = panelMode,
-                            track = track,
-                            queue = queue,
-                            lyrics = lyrics,
-                            positionMsFlow = positionMsFlow,
-                            hazeState = hazeState,
-                            onSeekTo = onSeekTo,
-                            onShowStatsForNerds = onShowStatsForNerds,
-                            onTranslateLyrics = onTranslateLyrics,
-                            onPlayQueueTrack = onPlayQueueTrack,
-                            onMoveQueueItem = { from, to ->
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onMoveQueueItem(from, to)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        )
                     }
 
                     NowPlayingControlsColumn(
                         track = track,
                         panelMode = panelMode,
                         isPlaying = isPlaying,
+                        usePlayerGlass = usePlayerGlass,
                         positionMsFlow = positionMsFlow,
                         durationMs = durationMs,
                         audioInfo = audioInfo,
@@ -774,7 +845,7 @@ fun NowPlayingSheet(
             }
         }
 
-        // 4. BitChord Frosted Glass Options Menu Overlay (Screenshot 2)
+        // 4. BitChord Frosted Glass Options Menu Overlay
         AnimatedVisibility(
             visible = showPlayerOptionsMenu,
             enter = fadeIn() + scaleIn(initialScale = 0.92f),
@@ -791,12 +862,10 @@ fun NowPlayingSheet(
                     .padding(top = 12.dp, end = 16.dp, bottom = 18.dp),
                 contentAlignment = Alignment.TopEnd
             ) {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .width(276.dp)
-                        .clip(RoundedCornerShape(26.dp))
+                val menuShape = RoundedCornerShape(26.dp)
+                val menuBgModifier = if (usePlayerGlass) {
+                    Modifier
+                        .clip(menuShape)
                         .hazeEffect(
                             state = hazeState,
                             style = HazeStyle(
@@ -804,8 +873,22 @@ fun NowPlayingSheet(
                                 tint = HazeTint(Color(0xBB1E1428)),
                                 blurRadius = 28.dp
                             )
-                        )
-                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(26.dp))
+                        ) {
+                            inputScale = HazeInputScale.Fixed(0.15f)
+                        }
+                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), menuShape)
+                } else {
+                    Modifier
+                        .clip(menuShape)
+                        .background(AuraTheme.colors.surfaceCard)
+                        .border(0.5.dp, Color.White.copy(alpha = 0.14f), menuShape)
+                }
+                Surface(
+                    shape = menuShape,
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .width(276.dp)
+                        .then(menuBgModifier)
                         .clickable(enabled = false) {}
                 ) {
                     Column(
@@ -894,7 +977,7 @@ fun NowPlayingSheet(
             }
         }
 
-        // 5. BitChord Audio Output Bottom Sheet (Screenshot 4)
+        // 5. BitChord Audio Output Bottom Sheet
         if (showAudioOutputSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showAudioOutputSheet = false },
@@ -1087,13 +1170,13 @@ private fun NowPlayingPanelHost(
                                 .padding(bottom = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            CircleIconButton(
+                            GlassDiscButton(
                                 icon = Icons.Rounded.Language,
                                 tint = Color.White,
                                 contentDescription = "Lyrics info",
                                 onClick = onShowStatsForNerds
                             )
-                            CircleIconButton(
+                            GlassDiscButton(
                                 icon = Icons.Rounded.Translate,
                                 tint = Color.White,
                                 contentDescription = "Translate lyrics",
@@ -1175,6 +1258,7 @@ private fun NowPlayingControlsColumn(
     track: Track,
     panelMode: PlayerPanelMode,
     isPlaying: Boolean,
+    usePlayerGlass: Boolean,
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
     audioInfo: PlaybackAudioInfo,
@@ -1210,32 +1294,31 @@ private fun NowPlayingControlsColumn(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = Color.White,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee()
                     )
                     Text(
                         text = track.artist,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = Color.White.copy(alpha = 0.60f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                CircleIconButton(
-                    icon = if (track.isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    tint = if (track.isLiked) AuraTheme.colors.losslessGold else Color.White,
-                    contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
-                    onClick = onToggleLike
-                )
-                CircleIconButton(
-                    icon = Icons.Rounded.MoreHoriz,
-                    tint = Color.White,
-                    contentDescription = "More options",
-                    onClick = onShowOptions
+                Spacer(Modifier.width(12.dp))
+                GlassDiscPair(
+                    isLiked = track.isLiked,
+                    usePlayerGlass = usePlayerGlass,
+                    onToggleLike = onToggleLike,
+                    onShowOptions = onShowOptions
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -1285,28 +1368,31 @@ private fun NowPlayingControlsColumn(
 
         Spacer(Modifier.height(14.dp))
 
+        // BitChord Transport Row: Arrangement.SpaceAround, 48dp SkipPrevious/SkipNext (scaleY=0.85f), 72dp Play/Pause in 88dp target
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
                     .springPressScale(pressedScale = 0.86f, onClick = onSkipPrevious),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.FastRewind,
+                    imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Previous",
                     tint = Color.White,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer { scaleY = 0.85f }
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(88.dp)
                     .clip(CircleShape)
                     .springPressScale(pressedScale = 0.86f, onClick = onTogglePlayPause),
                 contentAlignment = Alignment.Center
@@ -1314,8 +1400,14 @@ private fun NowPlayingControlsColumn(
                 AnimatedContent(
                     targetState = isPlaying,
                     transitionSpec = {
-                        (scaleIn(initialScale = 0.76f, animationSpec = spring(stiffness = Spring.StiffnessMedium)) + fadeIn(tween(120))) togetherWith
-                            (scaleOut(targetScale = 0.76f, animationSpec = tween(100)) + fadeOut(tween(100)))
+                        (scaleIn(
+                            initialScale = 0.76f,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 170f)
+                        ) + fadeIn(tween(150))) togetherWith
+                            (scaleOut(
+                                targetScale = 0.76f,
+                                animationSpec = spring(dampingRatio = 0.68f, stiffness = 170f)
+                            ) + fadeOut(tween(110)))
                     },
                     label = "PlayPauseMorph"
                 ) { playing ->
@@ -1323,22 +1415,24 @@ private fun NowPlayingControlsColumn(
                         imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playing) "Pause" else "Play",
                         tint = Color.White,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(72.dp)
                     )
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
                     .springPressScale(pressedScale = 0.86f, onClick = onSkipNext),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.FastForward,
+                    imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Next",
                     tint = Color.White,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer { scaleY = 0.85f }
                 )
             }
         }
@@ -1378,6 +1472,7 @@ private fun NowPlayingControlsColumn(
 
         Spacer(Modifier.height(6.dp))
 
+        // BitChord Bottom Row: 44dp touch / 26dp icons, 36dp RoundedCornerShape(8.dp) active tile
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1391,14 +1486,14 @@ private fun NowPlayingControlsColumn(
             )
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .springPressScale(pressedScale = 0.88f, onClick = onToggleLyricsPanel),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(lyricsBg),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1406,14 +1501,14 @@ private fun NowPlayingControlsColumn(
                         imageVector = Icons.Rounded.Lyrics,
                         contentDescription = "Lyrics",
                         tint = if (lyricsActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
 
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .springPressScale(pressedScale = 0.88f, onClick = onShowAudioOutput),
                 contentAlignment = Alignment.Center
@@ -1422,7 +1517,7 @@ private fun NowPlayingControlsColumn(
                     imageVector = Icons.Rounded.Podcasts,
                     contentDescription = "Audio Output",
                     tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
 
@@ -1434,14 +1529,14 @@ private fun NowPlayingControlsColumn(
             )
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .springPressScale(pressedScale = 0.88f, onClick = onToggleQueuePanel),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(queueBg),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1449,7 +1544,7 @@ private fun NowPlayingControlsColumn(
                         imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                         contentDescription = "Queue",
                         tint = if (queueActive) Color(0xFF1A0E24) else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
@@ -1465,27 +1560,64 @@ private fun NowPlayingControlsColumn(
 }
 
 @Composable
-private fun CircleIconButton(
+private fun GlassDiscPair(
+    isLiked: Boolean,
+    usePlayerGlass: Boolean,
+    onToggleLike: () -> Unit,
+    onShowOptions: () -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlassDiscButton(
+            icon = if (isLiked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            tint = if (isLiked) AuraTheme.colors.losslessGold else Color.White,
+            contentDescription = if (isLiked) "Remove favorite" else "Favorite",
+            usePlayerGlass = usePlayerGlass,
+            onClick = onToggleLike
+        )
+        GlassDiscButton(
+            icon = Icons.Rounded.MoreHoriz,
+            tint = Color.White,
+            contentDescription = "More options",
+            usePlayerGlass = usePlayerGlass,
+            onClick = onShowOptions
+        )
+    }
+}
+
+@Composable
+private fun GlassDiscButton(
     icon: ImageVector,
     tint: Color,
     contentDescription: String,
+    usePlayerGlass: Boolean = true,
     onClick: () -> Unit
 ) {
+    val specularRim = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.36f),
+                Color.White.copy(alpha = 0.08f)
+            )
+        )
+    }
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = if (usePlayerGlass) 0.18f else 0.14f))
+            .border(width = 1.dp, brush = specularRim, shape = CircleShape)
             .springPressScale(pressedScale = 0.88f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(imageVector = icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(18.dp))
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,17 +19,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.statusBarsPadding
-import com.auramusic.core.ui.motion.springPressScale
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -50,6 +48,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,9 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,8 +72,8 @@ import com.auramusic.core.model.Playlist
 import com.auramusic.core.model.Track
 import com.auramusic.core.model.UiCustomizationConfig
 import com.auramusic.core.ui.components.AuraArtwork
+import com.auramusic.core.ui.components.NebulaButton
 import com.auramusic.core.ui.components.TrackRow
-import com.auramusic.core.ui.glass.GlassCardSurface
 import com.auramusic.core.ui.motion.springPressScale
 import com.auramusic.core.ui.theme.AuraTheme
 
@@ -113,21 +116,42 @@ fun LibraryScreen(
     onTrackMoreClick: (Track) -> Unit,
     bottomInsetPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onPlaylistClick: (Playlist) -> Unit = {},
     onScrollDirectionChanged: (Boolean) -> Unit = {}
 ) {
     val listState = rememberLazyListState()
-    var lastIndex by remember { mutableIntStateOf(0) }
-    var lastOffset by remember { mutableIntStateOf(0) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (index, offset) ->
-                val scrollingDown = if (index != lastIndex) index > lastIndex else offset > lastOffset + 12
-                val scrollingUp = if (index != lastIndex) index < lastIndex else offset < lastOffset - 12
-                if (scrollingDown) onScrollDirectionChanged(true)
-                else if (scrollingUp || (index == 0 && offset == 0)) onScrollDirectionChanged(false)
-                lastIndex = index
-                lastOffset = offset
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    val scrollDirectionConnection = remember(onScrollDirectionChanged) {
+        var accumulatedDelta = 0f
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy != 0f) {
+                    if ((dy < 0f && accumulatedDelta > 0f) || (dy > 0f && accumulatedDelta < 0f)) {
+                        accumulatedDelta = 0f
+                    }
+                    accumulatedDelta += dy
+                    if (accumulatedDelta < -24f) {
+                        onScrollDirectionChanged(true)
+                        accumulatedDelta = 0f
+                    } else if (accumulatedDelta > 24f) {
+                        onScrollDirectionChanged(false)
+                        accumulatedDelta = 0f
+                    }
+                }
+                return Offset.Zero
             }
+        }
+    }
+
+    val isAtTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    LaunchedEffect(isAtTop) {
+        if (isAtTop) onScrollDirectionChanged(false)
     }
 
     var selectedChip by remember { mutableStateOf(LibraryFilterChip.PLAYLISTS) }
@@ -168,6 +192,12 @@ fun LibraryScreen(
         if (sortDescending) combinedPlaylists.reversed() else combinedPlaylists
     }
 
+    val groupedArtists = remember(allSongs) {
+        allSongs.groupBy {
+            it.artist.split(",", "&", "feat.", "ft.", "•").firstOrNull()?.trim().orEmpty().ifBlank { it.artist }
+        }.entries.toList()
+    }
+
     val squircleChip = RoundedCornerShape(16.dp)
     val squirclePill = RoundedCornerShape(20.dp)
 
@@ -179,18 +209,21 @@ fun LibraryScreen(
             isTabletOrLandscape -> 3
             else -> 2
         }
+        val playlistRows = remember(sortedPlaylists, playlistColumns) {
+            sortedPlaylists.chunked(playlistColumns)
+        }
 
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            top = 16.dp,
-            bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
+                .nestedScroll(scrollDirectionConnection),
+            contentPadding = PaddingValues(
+                top = statusTop + 16.dp,
+                bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
         // Unified Top Bar: "Library" + Squircle Capsule with animated Settings icon
         item(key = "lib_header", contentType = "header") {
             NebulaTopHeaderBar(
@@ -407,15 +440,22 @@ fun LibraryScreen(
                 }
 
                 LibraryFilterChip.ARTISTS -> {
-                    val artistGroups = allSongs.groupBy {
-                        it.artist.split(",", "&", "feat.", "ft.", "•").firstOrNull()?.trim().orEmpty().ifBlank { it.artist }
-                    }.entries.toList()
-                    items(artistGroups, key = { "lib_art_${it.key}" }) { (artist, tracks) ->
+                    items(
+                        items = groupedArtists,
+                        key = { "lib_art_${it.key}" },
+                        contentType = { "artist" }
+                    ) { (artist, tracks) ->
                         TrackRow(
-                            track = tracks.first().copy(title = artist, artist = "${tracks.size} tracks"),
+                            track = tracks.first().copy(
+                                title = artist,
+                                artist = "${tracks.size} ${if (tracks.size == 1) "track" else "tracks"}",
+                                durationMs = 0L,
+                                isDownloaded = false
+                            ),
                             isPlaying = false,
                             onClick = { onPlayTracks(tracks, 0) },
-                            onMoreClick = {},
+                            onToggleLike = null,
+                            onMoreClick = null,
                             modifier = Modifier.padding(horizontal = 12.dp)
                         )
                     }
@@ -482,38 +522,23 @@ fun LibraryScreen(
                                     }
                                 }
 
-                                // Uiverse-inspired "+ New Playlist" Squircle Button
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(AuraTheme.colors.accent, AuraTheme.colors.roseAccent)
-                                            )
-                                        )
-                                        .border(1.dp, AuraTheme.colors.glassBorderTop, RoundedCornerShape(16.dp))
-                                        .springPressScale(pressedScale = 0.95f) { showCreatePlaylistDialog = true }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
-                                    Text(
-                                        text = "New Playlist",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
-                                    )
-                                }
+                                // Matte obsidian "+ New Playlist" Button
+                                NebulaButton(
+                                    label = "New Playlist",
+                                    icon = Icons.Rounded.Add,
+                                    containerColor = AuraTheme.colors.surfaceCardElevated,
+                                    contentColor = AuraTheme.colors.textPrimary,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    onClick = { showCreatePlaylistDialog = true }
+                                )
                             }
                         }
                     }
 
                     // Adaptive Playlists & Prebuilt Albums Grid (2 cols phone, 3-4 cols tablet/landscape)
-                    val playlistRows = sortedPlaylists.chunked(playlistColumns)
                     itemsIndexed(
                         items = playlistRows,
-                        key = { idx, row -> "pl_row_${idx}_${row.firstOrNull()?.id}" },
+                        key = { _, row -> "pl_row_${row.joinToString("_") { it.id }}" },
                         contentType = { _, _ -> "playlist_row" }
                     ) { _, row ->
                         Row(
@@ -528,6 +553,8 @@ fun LibraryScreen(
                                     onClick = {
                                         if (playlist.tracks.isNotEmpty()) {
                                             onPlayTracks(playlist.tracks, 0)
+                                        } else {
+                                            onPlaylistClick(playlist)
                                         }
                                     },
                                     modifier = Modifier.weight(1f)
@@ -613,7 +640,8 @@ private fun LibrarySourceTab(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = if (selected) AuraTheme.colors.obsidian else AuraTheme.colors.textSecondary,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

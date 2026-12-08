@@ -32,12 +32,13 @@ class CrossfadeEngine @Inject constructor(
     private val autoMixManager: AutoMixManager
 ) {
 
+    private var primaryPlayer: ExoPlayer? = null
     private var activePlayer: ExoPlayer? = null
     private var standbyPlayer: ExoPlayer? = null
     private var onActivePlayerChanged: ((ExoPlayer) -> Unit)? = null
 
     private var crossfadeSeconds: Float = 0f
-    private var automixEnabled: Boolean = true
+    private var automixEnabled: Boolean = false
     private var isCrossfading: Boolean = false
 
     private val _isAutomixing = MutableStateFlow(false)
@@ -55,6 +56,7 @@ class CrossfadeEngine @Inject constructor(
         secondary: ExoPlayer,
         onSwap: (ExoPlayer) -> Unit
     ) {
+        primaryPlayer = primary
         activePlayer = primary
         standbyPlayer = secondary
         onActivePlayerChanged = onSwap
@@ -63,16 +65,21 @@ class CrossfadeEngine @Inject constructor(
         startMonitoringIfNeeded()
     }
 
+    fun isCrossfadingActive(): Boolean = isCrossfading
+
     fun setAutomixEnabled(enabled: Boolean) {
         automixEnabled = enabled
         if (enabled && crossfadeSeconds <= 0f) {
             updateCrossfadeSeconds(8f)
+        } else {
+            updateCrossfadeSeconds(crossfadeSeconds)
         }
     }
 
     fun updateCrossfadeSeconds(seconds: Float) {
         crossfadeSeconds = seconds.coerceIn(0f, 12f)
-        if (crossfadeSeconds <= 0f) {
+        val effectiveFade = if (automixEnabled) max(crossfadeSeconds, 8f) else crossfadeSeconds
+        if (effectiveFade <= 0f) {
             cancelCrossfade()
             monitorJob?.cancel()
             monitorJob = null
@@ -94,11 +101,16 @@ class CrossfadeEngine @Inject constructor(
             isCrossfading = false
             _isAutomixing.value = false
             _automixPhaseLabel.value = null
-            activePlayer?.volume = 1f
-            standbyPlayer?.apply {
+            val active = activePlayer
+            val standby = standbyPlayer
+            active?.volume = 1f
+            standby?.apply {
                 pause()
                 clearMediaItems()
                 volume = 0f
+            }
+            if (active != null && standby != null) {
+                autoMixManager.resetAfterTransition(standby, active)
             }
         }
     }
@@ -108,6 +120,7 @@ class CrossfadeEngine @Inject constructor(
         monitorJob?.cancel()
         monitorJob = null
         scope.cancel()
+        primaryPlayer = null
         activePlayer = null
         standbyPlayer = null
         onActivePlayerChanged = null
@@ -140,7 +153,7 @@ class CrossfadeEngine @Inject constructor(
                     beginEqualPowerCrossfade(
                         outgoing = outgoing,
                         incoming = incoming,
-                        fadeDurationMs = remainingMs.coerceAtMost(fadeDurationMs)
+                        configuredFadeMs = fadeDurationMs
                     )
                 }
             }
@@ -150,7 +163,7 @@ class CrossfadeEngine @Inject constructor(
     private fun beginEqualPowerCrossfade(
         outgoing: ExoPlayer,
         incoming: ExoPlayer,
-        fadeDurationMs: Long
+        configuredFadeMs: Long
     ) {
         val nextIndex = outgoing.nextMediaItemIndex
         if (nextIndex < 0 || nextIndex >= outgoing.mediaItemCount) return
@@ -173,7 +186,7 @@ class CrossfadeEngine @Inject constructor(
             (plan.incomingStartSec * 1000f).toLong().coerceAtLeast(1_500L)
         } else 0L
 
-        val isOutgoingPrimary = outgoing.audioSessionId == activePlayer?.audioSessionId
+        val isOutgoingPrimary = outgoing === primaryPlayer
         val outProc = autoMixManager.processorFor(isOutgoingPrimary)
         val inProc = autoMixManager.processorFor(!isOutgoingPrimary)
 
@@ -194,14 +207,52 @@ class CrossfadeEngine @Inject constructor(
 
         fadeJob?.cancel()
         fadeJob = scope.launch {
+            val outRemainingBeforeWait = if (outgoing.duration > 0L && outgoing.currentPosition >= 0L) {
+                outgoing.duration - outgoing.currentPosition
+            } else {
+                configuredFadeMs
+            }
+            val maxWaitMs = (outRemainingBeforeWait - 300L).coerceIn(0L, MAX_BUFFER_WAIT_MS)
             var waitElapsed = 0L
-            while (incoming.playbackState == Player.STATE_BUFFERING && waitElapsed < 500L) {
+            while (isActive &&
+                incoming.playbackState == Player.STATE_BUFFERING &&
+                incoming.playerError == null &&
+                outgoing.playbackState != Player.STATE_ENDED &&
+                waitElapsed < maxWaitMs
+            ) {
                 delay(16L)
                 waitElapsed += 16L
             }
 
+            if (!isActive) return@launch
+
+            if (incoming.playerError != null ||
+                incoming.playbackState == Player.STATE_IDLE ||
+                (incoming.playbackState == Player.STATE_BUFFERING && outgoing.playbackState != Player.STATE_ENDED)
+            ) {
+                cancelCrossfade()
+                return@launch
+            }
+
+            val outDuration = outgoing.duration
+            val outPosition = outgoing.currentPosition
+            val actualRemainingMs = if (outDuration > 0L && outPosition >= 0L) {
+                (outDuration - outPosition - 80L).coerceAtLeast(250L)
+            } else {
+                configuredFadeMs
+            }
+            val fadeDurationMs = configuredFadeMs.coerceAtMost(actualRemainingMs)
             val startTime = System.currentTimeMillis()
+
             while (isActive) {
+                if (outgoing.playbackState == Player.STATE_ENDED) {
+                    break
+                }
+                if (incoming.playerError != null || incoming.playbackState == Player.STATE_IDLE) {
+                    cancelCrossfade()
+                    return@launch
+                }
+
                 val elapsed = System.currentTimeMillis() - startTime
                 val t = (elapsed.toFloat() / fadeDurationMs.toFloat()).coerceIn(0f, 1f)
 
@@ -230,11 +281,10 @@ class CrossfadeEngine @Inject constructor(
                 delay(FRAME_INTERVAL_MS)
             }
 
-            // Complete swap
-            outgoing.pause()
-            outgoing.clearMediaItems()
-            outgoing.volume = 0f
+            // Complete swap: update active references and notify service BEFORE pausing/clearing outgoing
+            // so onIsPlayingChanged(false) on outgoing never triggers cancelCrossfade() on incoming.
             incoming.volume = 1f
+            outgoing.volume = 0f
             autoMixManager.resetAfterTransition(outgoing, incoming)
 
             activePlayer = incoming
@@ -243,11 +293,15 @@ class CrossfadeEngine @Inject constructor(
             _isAutomixing.value = false
             _automixPhaseLabel.value = null
             onActivePlayerChanged?.invoke(incoming)
+
+            outgoing.pause()
+            outgoing.clearMediaItems()
         }
     }
 
     companion object {
         private const val MONITOR_INTERVAL_MS = 120L
         private const val FRAME_INTERVAL_MS = 8L
+        private const val MAX_BUFFER_WAIT_MS = 2_500L
     }
 }

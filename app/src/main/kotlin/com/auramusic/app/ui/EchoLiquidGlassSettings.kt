@@ -51,6 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -263,6 +266,7 @@ fun EchoLiquidGlassSettingsScreen(
                     IosSwitch(
                         checked = chromaticAberration,
                         onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassChromatic(context, v) } },
+                        enabled = liquidGlassEnabled,
                     )
                 },
                 onClick = { scope.launch { AuraSettingsDataStore.setGlassChromatic(context, !chromaticAberration) } },
@@ -277,6 +281,7 @@ fun EchoLiquidGlassSettingsScreen(
                     IosSwitch(
                         checked = depthEffect,
                         onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassDepth(context, v) } },
+                        enabled = liquidGlassEnabled,
                     )
                 },
                 onClick = { scope.launch { AuraSettingsDataStore.setGlassDepth(context, !depthEffect) } },
@@ -345,6 +350,7 @@ fun EchoLiquidGlassSettingsScreen(
                     IosSwitch(
                         checked = playerEnabled,
                         onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassPlayer(context, v) } },
+                        enabled = liquidGlassEnabled,
                     )
                 },
                 onClick = { scope.launch { AuraSettingsDataStore.setGlassPlayer(context, !playerEnabled) } },
@@ -359,6 +365,7 @@ fun EchoLiquidGlassSettingsScreen(
                     IosSwitch(
                         checked = miniPlayerEnabled,
                         onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassMiniPlayer(context, v) } },
+                        enabled = liquidGlassEnabled,
                     )
                 },
                 onClick = { scope.launch { AuraSettingsDataStore.setGlassMiniPlayer(context, !miniPlayerEnabled) } },
@@ -373,6 +380,7 @@ fun EchoLiquidGlassSettingsScreen(
                     IosSwitch(
                         checked = navBarEnabled,
                         onCheckedChange = { v -> scope.launch { AuraSettingsDataStore.setGlassNavBar(context, v) } },
+                        enabled = liquidGlassEnabled,
                     )
                 },
                 onClick = { scope.launch { AuraSettingsDataStore.setGlassNavBar(context, !navBarEnabled) } },
@@ -418,8 +426,6 @@ fun EchoLiquidGlassSettingsScreen(
                     TextButton(
                         onClick = {
                             sliderVal = spec.default
-                            spec.onApply(spec.default)
-                            activeSlider = null
                         }
                     ) { Text("Reset") }
                     TextButton(onClick = { activeSlider = null }) { Text("Cancel") }
@@ -465,7 +471,25 @@ fun EchoLiquidGlassSettingsScreen(
                                         modifier = Modifier
                                             .size(34.dp)
                                             .clip(CircleShape)
-                                            .background(if (argb == 0) colors.surfaceCard else Color(argb))
+                                            .then(
+                                                if (argb == 0) {
+                                                    Modifier.drawBehind {
+                                                        val halfW = size.width / 2f
+                                                        drawRect(
+                                                            color = Color(0xFF121212),
+                                                            topLeft = Offset.Zero,
+                                                            size = Size(halfW, size.height),
+                                                        )
+                                                        drawRect(
+                                                            color = Color(0xFFFAFAFA),
+                                                            topLeft = Offset(halfW, 0f),
+                                                            size = Size(halfW, size.height),
+                                                        )
+                                                    }
+                                                } else {
+                                                    Modifier.background(Color(argb))
+                                                }
+                                            )
                                             .border(
                                                 width = if (selected) 2.dp else 1.dp,
                                                 color = if (selected) colors.accent else colors.dividerSubtle,

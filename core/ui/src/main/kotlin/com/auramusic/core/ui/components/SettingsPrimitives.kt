@@ -1,65 +1,77 @@
 package com.auramusic.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
+import com.auramusic.core.ui.theme.AuraTheme
 
-// ─── Aura Royal Mandala palette tokens ───────────────────────────────────────
-private val AuraGroupBg       = Color(0x33240404)   // henna maroon 20%
-private val AuraHeaderText    = Color(0xFFE88B44)   // copper amber
-private val AuraRowTitle      = Color(0xFFFFF2DE)   // ivory
-private val AuraRowSubtitle   = Color(0xFFBFA88A)   // warm taupe
-private val AuraGold          = Color(0xFFF5C26B)   // filigree gold
-private val AuraDivider       = Color(0x26F5C26B)   // gold 15%
-private val AuraDisabled      = Color(0x66FFF2DE)   // ivory 40%
-
-private val ROW_INSET  = 16.dp
-private val ICON_SIZE  = 22.dp
+private val ROW_INSET = 16.dp
+private val ICON_SIZE = 22.dp
 private val TEXT_INSET = 52.dp
 private val ROW_HEIGHT = 52.dp
 
 // ─── SettingsSearch ───────────────────────────────────────────────────────────
 
 class SettingsSearch(val query: String, val inPage: Boolean = false) {
-    private val lower = query.lowercase()
+    private val lower = query.trim().lowercase()
     var hits = 0
         private set
 
     fun matches(vararg keywords: String): Boolean {
         if (lower.isBlank()) return true
-        val hit = keywords.any { it.lowercase().contains(lower) }
+        val hit = keywords.any { it.isNotBlank() && it.lowercase().contains(lower) }
         if (hit) hits++
         return hit
     }
@@ -73,7 +85,7 @@ fun SettingsPageTitle(title: String, modifier: Modifier = Modifier) {
         text = title,
         style = MaterialTheme.typography.headlineMedium.copy(
             fontWeight = FontWeight.Bold,
-            color = AuraRowTitle,
+            color = AuraTheme.colors.textPrimary,
         ),
         modifier = modifier.padding(start = ROW_INSET, top = 20.dp, bottom = 12.dp),
     )
@@ -88,12 +100,13 @@ fun SettingsGroup(
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val colors = AuraTheme.colors
     Column(modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         if (header != null) {
             Text(
                 text = header.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    color = AuraHeaderText,
+                    color = colors.accent,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.2.sp,
                 ),
@@ -102,7 +115,7 @@ fun SettingsGroup(
         }
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = AuraGroupBg,
+            color = colors.surfaceCard,
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -111,7 +124,7 @@ fun SettingsGroup(
         if (footer != null) {
             Text(
                 text = footer,
-                style = MaterialTheme.typography.bodySmall.copy(color = AuraRowSubtitle),
+                style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary),
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp),
             )
         }
@@ -123,18 +136,33 @@ fun SettingsGroup(
 
 class SearchableSettingsGroupScope(
     val search: SettingsSearch,
-    val rows: MutableList<@Composable () -> Unit> = mutableListOf(),
+    val header: String? = null,
 ) {
+    data class RowEntry(
+        val divided: Boolean,
+        val content: @Composable () -> Unit,
+    )
+
+    val entries: MutableList<RowEntry> = mutableListOf()
+
     fun row(vararg keywords: String, divided: Boolean = true, content: @Composable () -> Unit) {
-        if (search.matches(*keywords)) {
-            rows += {
-                content()
-                if (divided) HorizontalDivider(
-                    color = com.auramusic.core.ui.theme.AuraTheme.colors.dividerSubtle,
+        if (search.matches(*keywords, header.orEmpty())) {
+            entries += RowEntry(divided = divided, content = content)
+        }
+    }
+
+    @Composable
+    fun RenderRows() {
+        val dividerColor = AuraTheme.colors.dividerSubtle
+        entries.forEachIndexed { index, entry ->
+            if (index > 0 && entry.divided) {
+                HorizontalDivider(
+                    color = dividerColor,
                     thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = TEXT_INSET)
+                    modifier = Modifier.padding(start = TEXT_INSET),
                 )
             }
+            entry.content()
         }
     }
 }
@@ -147,13 +175,10 @@ fun SearchableSettingsGroup(
     footer: String? = null,
     content: SearchableSettingsGroupScope.() -> Unit,
 ) {
-    val scope = SearchableSettingsGroupScope(search).also(content)
-    if (scope.rows.isEmpty()) return
+    val scope = SearchableSettingsGroupScope(search = search, header = header).also(content)
+    if (scope.entries.isEmpty()) return
     SettingsGroup(modifier = modifier, header = header, footer = footer) {
-        scope.rows.forEachIndexed { i, row ->
-            row()
-            // last row: no divider (scope already conditionally adds it)
-        }
+        scope.RenderRows()
     }
 }
 
@@ -173,27 +198,48 @@ fun SettingsRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val alpha = if (enabled) 1f else 0.4f
+    val colors = AuraTheme.colors
+    val alpha = if (enabled) 1f else 0.45f
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = ROW_HEIGHT)
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = ROW_INSET, vertical = 10.dp),
+            .padding(horizontal = ROW_INSET, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Leading icon slot
-        Box(
-            modifier = Modifier
-                .size(ICON_SIZE + 10.dp)
-                .padding(end = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                iconContent != null -> iconContent()
-                icon != null        -> Icon(imageVector = icon, contentDescription = null, tint = com.auramusic.core.ui.theme.AuraTheme.colors.losslessGold.copy(alpha = alpha), modifier = Modifier.size(ICON_SIZE))
-                iconPainter != null -> Icon(painter = iconPainter, contentDescription = null, tint = com.auramusic.core.ui.theme.AuraTheme.colors.losslessGold.copy(alpha = alpha), modifier = Modifier.size(ICON_SIZE))
-                else                -> Spacer(Modifier.size(ICON_SIZE))
+        when {
+            iconContent != null -> {
+                Box(
+                    modifier = Modifier.size(ICON_SIZE),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    iconContent()
+                }
+                Spacer(Modifier.width(14.dp))
+            }
+            icon != null -> {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.accent.copy(alpha = alpha),
+                    modifier = Modifier.size(ICON_SIZE),
+                )
+                Spacer(Modifier.width(14.dp))
+            }
+            iconPainter != null -> {
+                Icon(
+                    painter = iconPainter,
+                    contentDescription = null,
+                    tint = colors.accent.copy(alpha = alpha),
+                    modifier = Modifier.size(ICON_SIZE),
+                )
+                Spacer(Modifier.width(14.dp))
+            }
+            else -> {
+                Spacer(Modifier.size(ICON_SIZE))
+                Spacer(Modifier.width(14.dp))
             }
         }
         // Title + subtitle
@@ -201,26 +247,30 @@ fun SettingsRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(
-                    color = AuraRowTitle.copy(alpha = alpha),
+                    color = colors.textPrimary.copy(alpha = alpha),
                     fontWeight = FontWeight.Medium,
                 ),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(color = AuraRowSubtitle.copy(alpha = alpha)),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = colors.textSecondary.copy(alpha = alpha),
+                    ),
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         // Value / badge / trailing
         Spacer(Modifier.width(8.dp))
         if (badge != null) {
-            Surface(shape = RoundedCornerShape(50), color = AuraGold.copy(alpha = 0.2f)) {
+            Surface(shape = RoundedCornerShape(50), color = colors.accent.copy(alpha = 0.16f)) {
                 Text(
                     text = badge,
-                    style = MaterialTheme.typography.labelSmall.copy(color = AuraGold),
+                    style = MaterialTheme.typography.labelSmall.copy(color = colors.accent),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
@@ -229,7 +279,7 @@ fun SettingsRow(
         if (value != null) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.bodyMedium.copy(color = AuraGold.copy(alpha = alpha)),
+                style = MaterialTheme.typography.bodyMedium.copy(color = colors.accent.copy(alpha = alpha)),
                 maxLines = 1,
             )
             Spacer(Modifier.width(4.dp))
@@ -240,8 +290,8 @@ fun SettingsRow(
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = AuraRowSubtitle.copy(alpha = alpha),
-                modifier = Modifier.size(18.dp),
+                tint = colors.textSecondary.copy(alpha = alpha),
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -259,25 +309,38 @@ fun SettingsSubRow(
     badge: String? = null,
     enabled: Boolean = true,
 ) {
+    val colors = AuraTheme.colors
+    val alpha = if (enabled) 1f else 0.45f
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(start = ROW_INSET + ICON_SIZE + 14.dp, end = ROW_INSET, top = 8.dp, bottom = 8.dp),
+            .padding(start = TEXT_INSET, end = ROW_INSET, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    color = AuraRowTitle.copy(alpha = if (enabled) 1f else 0.4f),
+                    color = colors.textPrimary.copy(alpha = alpha),
                 ),
             )
-            if (subtitle != null) Text(text = subtitle, style = MaterialTheme.typography.bodySmall.copy(color = AuraRowSubtitle))
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = colors.textSecondary.copy(alpha = alpha),
+                    ),
+                )
+            }
             if (badge != null) {
-                Surface(shape = RoundedCornerShape(50), color = AuraGold.copy(alpha = 0.18f)) {
-                    Text(text = badge, style = MaterialTheme.typography.labelSmall.copy(color = AuraGold), modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                Surface(shape = RoundedCornerShape(50), color = colors.accent.copy(alpha = 0.16f)) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(color = colors.accent),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
                 }
             }
         }
@@ -294,32 +357,43 @@ fun IosSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val isLight = AuraTheme.colors.isLight
     val trackColor by animateColorAsState(
-        targetValue = if (checked) AuraGold else Color(0x44FFF2DE),
-        animationSpec = tween(200), label = "ios_track",
+        targetValue = if (checked) {
+            if (isLight) Color(0xFF34C759) else Color(0xFF30D158)
+        } else {
+            Color(0xFF787880).copy(alpha = if (isLight) 0.18f else 0.36f)
+        },
+        animationSpec = tween(200),
+        label = "ios_track",
     )
-    val thumbOffset by animateFloatAsState(
+    val thumbProgress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = tween(200), label = "ios_thumb",
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 700f),
+        label = "ios_thumb",
     )
-    val scale by animateFloatAsState(
-        targetValue = if (checked) 1.1f else 1f,
-        animationSpec = tween(150), label = "ios_scale",
-    )
+    val travelPx = with(LocalDensity.current) { 20.dp.toPx() }
+
     Box(
         modifier = modifier
-            .scale(scale)
-            .width(48.dp).height(28.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .size(width = 64.dp, height = 28.dp)
             .clip(RoundedCornerShape(50))
             .background(trackColor)
-            .clickable(enabled = enabled, interactionSource = remember { MutableInteractionSource() }, indication = null) { onCheckedChange(!checked) },
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onCheckedChange(!checked) }
+            .padding(2.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
-                .padding(start = (2 + thumbOffset * 20).dp, top = 2.dp, bottom = 2.dp)
-                .size(24.dp)
-                .clip(CircleShape)
+                .graphicsLayer { translationX = thumbProgress * travelPx }
+                .size(width = 40.dp, height = 24.dp)
+                .shadow(2.dp, RoundedCornerShape(50), clip = false)
+                .clip(RoundedCornerShape(50))
                 .background(Color.White),
         )
     }
@@ -334,27 +408,59 @@ fun PillSegmentedControl(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    val colors = AuraTheme.colors
+    val trackColor = Color(0xFF767680).copy(alpha = if (colors.isLight) 0.12f else 0.24f)
+    val pillColor = if (colors.isLight) Color.White else colors.surfaceCardElevated
+    val pillShape = RoundedCornerShape(10.dp)
+
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color(0x22F5C26B))
-            .horizontalScroll(rememberScrollState()),
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(trackColor)
+            .padding(3.dp),
     ) {
-        options.forEachIndexed { i, label ->
-            val selected = i == selectedIndex
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (selected) AuraGold else Color.Transparent,
-                modifier = Modifier.clickable { onSelect(i) },
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = if (selected) Color(0xFF240404) else AuraGold,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val count = options.size.coerceAtLeast(1)
+            val segmentWidth = maxWidth / count
+            val clampedIndex = selectedIndex.coerceIn(0, count - 1)
+            val pillOffset by animateDpAsState(
+                targetValue = segmentWidth * clampedIndex,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                label = "pill_offset",
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(segmentWidth)
+                    .height(34.dp)
+                    .shadow(1.dp, pillShape, clip = false)
+                    .clip(pillShape)
+                    .background(pillColor),
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                options.forEachIndexed { i, label ->
+                    val selected = i == selectedIndex
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(pillShape)
+                            .clickable { onSelect(i) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = if (selected) colors.textPrimary else colors.textSecondary,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -369,19 +475,41 @@ fun AuraSearchField(
     modifier: Modifier = Modifier,
     placeholder: String = "Search settings…",
 ) {
+    val colors = AuraTheme.colors
+    val focusManager = LocalFocusManager.current
     TextField(
         value = query,
         onValueChange = onQueryChange,
-        placeholder = { Text(placeholder, color = AuraRowSubtitle) },
+        placeholder = { Text(placeholder, color = colors.textSecondary) },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = colors.textSecondary,
+            )
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear search",
+                        tint = colors.textSecondary,
+                    )
+                }
+            }
+        },
         singleLine = true,
-        shape = RoundedCornerShape(50),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        shape = RoundedCornerShape(14.dp),
         colors = TextFieldDefaults.colors(
-            focusedContainerColor   = Color(0x33F5C26B),
-            unfocusedContainerColor = Color(0x1AF5C26B),
-            focusedTextColor        = AuraRowTitle,
-            unfocusedTextColor      = AuraRowTitle,
-            cursorColor             = AuraGold,
-            focusedIndicatorColor   = Color.Transparent,
+            focusedContainerColor = colors.surfaceCard,
+            unfocusedContainerColor = colors.surfaceCard,
+            focusedTextColor = colors.textPrimary,
+            unfocusedTextColor = colors.textPrimary,
+            cursorColor = colors.accent,
+            focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
         ),
         modifier = modifier.fillMaxWidth(),

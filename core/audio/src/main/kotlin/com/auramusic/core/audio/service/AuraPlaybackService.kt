@@ -4,13 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -111,6 +114,46 @@ class AuraPlaybackService : MediaSessionService() {
     @Volatile
     private var latestConfig: SoundConfig = SoundConfig()
 
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus: Boolean = false
+    private var pausedByTransientFocusLoss: Boolean = false
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                if (!crossfadeEngine.isCrossfadingActive() && ::activePlayer.isInitialized) {
+                    activePlayer.volume = 1f
+                }
+                if (pausedByTransientFocusLoss && ::activePlayer.isInitialized) {
+                    pausedByTransientFocusLoss = false
+                    playActivePlayer()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                hasAudioFocus = false
+                pausedByTransientFocusLoss = false
+                crossfadeEngine.cancelCrossfade()
+                if (::activePlayer.isInitialized) {
+                    activePlayer.pause()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasAudioFocus = false
+                if (::activePlayer.isInitialized && activePlayer.isPlaying) {
+                    pausedByTransientFocusLoss = true
+                    crossfadeEngine.cancelCrossfade()
+                    activePlayer.pause()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                if (!crossfadeEngine.isCrossfadingActive() && ::activePlayer.isInitialized) {
+                    activePlayer.volume = 0.25f
+                }
+            }
+        }
+    }
+
     private val volumeChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != VOLUME_CHANGED_ACTION) return
@@ -152,9 +195,37 @@ class AuraPlaybackService : MediaSessionService() {
             }
         }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) {
+                if (!requestServiceAudioFocus()) {
+                    activePlayer.pause()
+                }
+            } else if (crossfadeEngine.isCrossfadingActive() &&
+                (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+            ) {
                 crossfadeEngine.cancelCrossfade()
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying &&
+                crossfadeEngine.isCrossfadingActive() &&
+                !activePlayer.playWhenReady &&
+                activePlayer.playbackState != Player.STATE_ENDED
+            ) {
+                crossfadeEngine.cancelCrossfade()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "Playback error on activePlayer: ${error.errorCodeName}", error)
+            crossfadeEngine.cancelCrossfade()
+            val player = activePlayer
+            if (player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+                player.prepare()
+                player.play()
             }
         }
     }
@@ -203,6 +274,7 @@ class AuraPlaybackService : MediaSessionService() {
         )
 
         observeSoundConfig()
+        observeAutomixEnabled()
         observeBluetoothReconnect()
         ContextCompat.registerReceiver(
             this,
@@ -225,6 +297,7 @@ class AuraPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(volumeChangeReceiver) }
+        abandonServiceAudioFocus()
         serviceScope.cancel()
         crossfadeEngine.release()
         dspAudioProcessor.release()
@@ -254,7 +327,7 @@ class AuraPlaybackService : MediaSessionService() {
             }
         }
         return ExoPlayer.Builder(this, renderersFactory)
-            .setAudioAttributes(audioAttributes, true)
+            .setAudioAttributes(audioAttributes, false)
             .setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory))
             .build()
@@ -329,17 +402,67 @@ class AuraPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun observeAutomixEnabled() {
+        serviceScope.launch {
+            audioOutputMonitor.automixEnabledState.collectLatest { enabled ->
+                crossfadeEngine.setAutomixEnabled(enabled)
+            }
+        }
+    }
+
     private fun observeBluetoothReconnect() {
         serviceScope.launch {
             audioOutputMonitor.bluetoothConnectedEvents.collect {
                 if (resumeOnBluetoothEnabled && activePlayer.mediaItemCount > 0 && !activePlayer.isPlaying) {
-                    if (activePlayer.playbackState == Player.STATE_IDLE) {
-                        activePlayer.prepare()
-                    }
-                    activePlayer.play()
+                    playActivePlayer()
                 }
             }
         }
+    }
+
+    private fun playActivePlayer() {
+        when (activePlayer.playbackState) {
+            Player.STATE_ENDED -> {
+                val lastIndex = (activePlayer.mediaItemCount - 1).coerceAtLeast(0)
+                if (activePlayer.mediaItemCount > 0 && activePlayer.currentMediaItemIndex >= lastIndex) {
+                    activePlayer.seekToDefaultPosition(0)
+                } else {
+                    activePlayer.seekTo(0L)
+                }
+                activePlayer.play()
+            }
+            Player.STATE_IDLE -> {
+                if (activePlayer.mediaItemCount > 0) {
+                    activePlayer.prepare()
+                    activePlayer.play()
+                }
+            }
+            else -> activePlayer.play()
+        }
+    }
+
+    private fun requestServiceAudioFocus(): Boolean {
+        if (hasAudioFocus) return true
+        val attrs = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attrs)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener(audioFocusChangeListener)
+            .build()
+        audioFocusRequest = request
+        val result = audioManager.requestAudioFocus(request)
+        hasAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        return hasAudioFocus
+    }
+
+    private fun abandonServiceAudioFocus() {
+        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        audioFocusRequest = null
+        hasAudioFocus = false
+        pausedByTransientFocusLoss = false
     }
 
     private fun preCacheNextTracks() {
@@ -355,6 +478,7 @@ class AuraPlaybackService : MediaSessionService() {
 
     companion object {
         const val AURA_SCHEME = "auramusic"
+        private const val TAG = "AuraPlaybackService"
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
     }

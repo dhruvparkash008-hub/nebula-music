@@ -4,15 +4,15 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -62,10 +64,11 @@ fun ElasticScrubber(
     value: Float,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    onValueChangeFinished: ((Float) -> Unit)? = null,
     activeColor: Color = Color.White,
     trackColor: Color = Color.White.copy(alpha = 0.24f),
-    restThickness: Dp = 5.dp,
-    activeThickness: Dp = 11.dp
+    restThickness: Dp = 7.dp,
+    activeThickness: Dp = 12.dp
 ) {
     val haptics = LocalHapticFeedback.current
     val customization = LocalUiCustomization.current
@@ -75,13 +78,17 @@ fun ElasticScrubber(
     var dragFraction by remember { mutableFloatStateOf(value.coerceIn(0f, 1f)) }
     val overshoot = remember { Animatable(0f) }
 
-    val thicknessScaleState = animateFloatAsState(
-        targetValue = if (isDragging) (activeThickness / restThickness).coerceAtLeast(1f) else 1f,
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
+    val currentHapticsEnabled by rememberUpdatedState(customization.hapticFeedbackEnabled)
+
+    val animatedThickness by animateDpAsState(
+        targetValue = if (isDragging) activeThickness else restThickness,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "ElasticThicknessScale"
+        label = "ElasticThicknessDp"
     )
 
     val displayFraction = if (isDragging) dragFraction else value.coerceIn(0f, 1f)
@@ -91,71 +98,74 @@ fun ElasticScrubber(
             .fillMaxWidth()
             .height(34.dp)
             .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                    if (customization.hapticFeedbackEnabled) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val width = size.width.toFloat().coerceAtLeast(1f)
+                    isDragging = true
+                    dragFraction = (down.position.x / width).coerceIn(0f, 1f)
+                    currentOnValueChange(dragFraction)
+                    if (currentHapticsEnabled) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
-                    onValueChange(fraction)
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        isDragging = true
-                        dragFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        if (customization.hapticFeedbackEnabled) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                    },
-                    onDragEnd = {
-                        isDragging = false
-                        onValueChange(dragFraction)
-                        scope.launch {
-                            overshoot.animateTo(
-                                targetValue = 0f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.72f,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
-                        }
-                    },
-                    onDragCancel = {
-                        isDragging = false
-                        scope.launch { overshoot.animateTo(0f) }
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        val width = size.width.toFloat().coerceAtLeast(1f)
-                        val rawNext = dragFraction + (dragAmount / width)
-                        dragFraction = rawNext.coerceIn(0f, 1f)
-                        onValueChange(dragFraction)
 
-                        // React-bits rubber() curve when pulling past 0 or 1
-                        val over = when {
-                            rawNext < 0f -> rawNext * 42f
-                            rawNext > 1f -> (rawNext - 1f) * 42f
-                            else -> 0f
+                    var rawNext = dragFraction
+                    var canceled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                        if (change == null || !change.pressed) {
+                            break
                         }
-                        if (over != 0f) {
-                            val limit = 14f
-                            val damped = 2f * (1f / (1f + exp(-over / limit)) - 0.5f) * limit
-                            scope.launch { overshoot.snapTo(damped) }
-                        } else if (overshoot.value != 0f) {
-                            scope.launch { overshoot.snapTo(0f) }
+                        if (change.isConsumed) {
+                            canceled = true
+                            break
+                        }
+                        val dx = change.positionChange().x
+                        if (dx != 0f) {
+                            change.consume()
+                            rawNext += dx / width
+                            dragFraction = rawNext.coerceIn(0f, 1f)
+                            currentOnValueChange(dragFraction)
+
+                            // React-bits rubber() curve when pulling past 0 or 1
+                            val over = when {
+                                rawNext < 0f -> rawNext * 42f
+                                rawNext > 1f -> (rawNext - 1f) * 42f
+                                else -> 0f
+                            }
+                            if (over != 0f) {
+                                val limit = 14f
+                                val damped = 2f * (1f / (1f + exp(-over / limit)) - 0.5f) * limit
+                                scope.launch { overshoot.snapTo(damped) }
+                            } else if (overshoot.value != 0f) {
+                                scope.launch { overshoot.snapTo(0f) }
+                            }
                         }
                     }
-                )
+
+                    isDragging = false
+                    if (!canceled) {
+                        currentOnValueChangeFinished?.invoke(dragFraction)
+                    }
+                    scope.launch {
+                        overshoot.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.72f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
+                    }
+                }
             },
         contentAlignment = Alignment.Center
     ) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(restThickness)
+                .height(animatedThickness)
                 .graphicsLayer {
-                    scaleY = thicknessScaleState.value
                     translationX = overshoot.value
                 }
         ) {

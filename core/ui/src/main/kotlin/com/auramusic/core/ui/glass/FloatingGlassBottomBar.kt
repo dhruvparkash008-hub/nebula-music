@@ -3,6 +3,7 @@ package com.auramusic.core.ui.glass
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.animation.core.Spring
@@ -17,7 +18,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,13 +57,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -95,16 +96,6 @@ private const val PILL_SQUASH = 0.5f
 private val FADE_HEIGHT = 180.dp
 private val FADE_HEIGHT_WITH_MINI_PLAYER = 254.dp
 
-private fun Modifier.specularGlassBorder(
-    shape: Shape,
-    topColor: Color,
-    bottomColor: Color
-): Modifier = this.border(
-    width = 0.5.dp,
-    brush = Brush.verticalGradient(colors = listOf(topColor, bottomColor)),
-    shape = shape
-)
-
 @Immutable
 enum class AuraNavTab(
     val label: String,
@@ -134,7 +125,7 @@ fun BottomFadeScrim(
     val brush = remember(baseColor) {
         val stops = List(16) { index ->
             val t = index / 15f
-            val alpha = EaseInCubic.transform(t) * 0.92f
+            val alpha = EaseInCubic.transform(t) * 0.35f
             baseColor.copy(alpha = alpha)
         }
         Brush.verticalGradient(colors = stops)
@@ -161,7 +152,12 @@ fun FloatingBarsTapGuard(
             .height(height + 8.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    do {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
                 }
             }
     )
@@ -212,19 +208,21 @@ fun NebulaDockHost(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     miniPlayerContent(
-                        Modifier
-                            .sharedElement(
-                                state = rememberSharedContentState(key = "accessory"),
-                                animatedVisibilityScope = this@AnimatedContent
-                            )
+                        Modifier.sharedElement(
+                            state = rememberSharedContentState(key = "accessory"),
+                            animatedVisibilityScope = this@AnimatedContent,
+                            zIndexInOverlay = 1f
+                        )
                     )
                     FloatingGlassBottomBar(
                         selectedTab = selectedTab,
                         onSelectTab = onSelectTab,
                         hazeState = hazeState,
+                        sharedTransitionScope = this@SharedTransitionLayout,
                         modifier = Modifier.sharedElement(
                             state = rememberSharedContentState(key = "tabGroup"),
-                            animatedVisibilityScope = this@AnimatedContent
+                            animatedVisibilityScope = this@AnimatedContent,
+                            zIndexInOverlay = 1f
                         )
                     )
                 }
@@ -242,15 +240,13 @@ fun NebulaDockHost(
                     onExpandPlayer = onExpandPlayer,
                     tabOrbModifier = Modifier.sharedElement(
                         state = rememberSharedContentState(key = "tabGroup"),
-                        animatedVisibilityScope = this@AnimatedContent
+                        animatedVisibilityScope = this@AnimatedContent,
+                        zIndexInOverlay = 1f
                     ),
                     accessoryModifier = Modifier.sharedElement(
                         state = rememberSharedContentState(key = "accessory"),
-                        animatedVisibilityScope = this@AnimatedContent
-                    ),
-                    standaloneSearchModifier = Modifier.sharedElement(
-                        state = rememberSharedContentState(key = "standaloneTab"),
-                        animatedVisibilityScope = this@AnimatedContent
+                        animatedVisibilityScope = this@AnimatedContent,
+                        zIndexInOverlay = 1f
                     )
                 )
             }
@@ -260,7 +256,7 @@ fun NebulaDockHost(
 
 /**
  * BitChord inline collapsed dock row:
- * Left 54dp tab-restore orb + Center compact MiniPlayer pill + Right 54dp Search orb.
+ * Left 48dp tab-restore orb + Center compact MiniPlayer pill + Right 48dp Search orb.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -278,7 +274,6 @@ fun NebulaCollapsedDockRow(
     modifier: Modifier = Modifier,
     tabOrbModifier: Modifier = Modifier,
     accessoryModifier: Modifier = Modifier,
-    standaloneSearchModifier: Modifier = Modifier,
 ) {
     val auraColors = AuraTheme.colors
     val echoGlass = LocalEchoGlassSettings.current
@@ -290,7 +285,7 @@ fun NebulaCollapsedDockRow(
 
     Row(
         modifier = modifier
-            .fillMaxWidth()
+            .let { if (track != null) it.fillMaxWidth() else it.wrapContentWidth() }
             .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -299,27 +294,23 @@ fun NebulaCollapsedDockRow(
         LiquidGlassSurface(
             hazeState = hazeState,
             shape = DockCapsuleShape,
-            cornerRadius = 27.dp,
-            tintColor = auraColors.glassFill,
-            blurRadius = customization.glassBlurDp.dp,
+            cornerRadius = 24.dp,
             refractionStrength = customization.refractionStrength,
             glassComponent = GlassComponent.NAV_BAR,
-            modifier = tabOrbModifier
-                .size(54.dp)
-                .specularGlassBorder(
-                    shape = DockCapsuleShape,
-                    topColor = auraColors.glassBorderTop,
-                    bottomColor = auraColors.glassBorderBottom
-                )
-                .clip(DockCapsuleShape)
-                .clickable {
-                    if (customization.hapticFeedbackEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                    onExpandDock()
-                }
+            modifier = tabOrbModifier.size(48.dp)
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(DockCapsuleShape)
+                    .clickable {
+                        if (customization.hapticFeedbackEnabled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onExpandDock()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
                 when (selectedTab) {
                     AuraNavTab.HOME -> NebulaAnimatedHomeIcon(active = true, tint = activeTint, size = 24.dp)
                     AuraNavTab.EXPLORE -> NebulaAnimatedExploreIcon(active = true, tint = activeTint, size = 24.dp)
@@ -331,31 +322,26 @@ fun NebulaCollapsedDockRow(
 
         // Center: Compact MiniPlayer pill
         if (track != null) {
-            val clampedProgress = progress.coerceIn(0f, 1f)
             LiquidGlassSurface(
                 hazeState = hazeState,
                 shape = DockCapsuleShape,
-                cornerRadius = 27.dp,
-                tintColor = auraColors.glassFill,
-                blurRadius = customization.glassBlurDp.dp,
+                cornerRadius = 24.dp,
                 refractionStrength = customization.refractionStrength,
                 glassComponent = GlassComponent.MINI_PLAYER,
                 modifier = accessoryModifier
                     .weight(1f)
-                    .height(54.dp)
-                    .specularGlassBorder(
-                        shape = DockCapsuleShape,
-                        topColor = auraColors.glassBorderTop,
-                        bottomColor = auraColors.glassBorderBottom
-                    )
-                    .clip(DockCapsuleShape)
-                    .clickable(onClick = onExpandPlayer)
+                    .height(48.dp)
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(DockCapsuleShape)
+                        .clickable(onClick = onExpandPlayer)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -386,10 +372,7 @@ fun NebulaCollapsedDockRow(
                             )
                             Text(
                                 text = track.artist,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 12.sp,
-                                    letterSpacing = 0.35.sp
-                                ),
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = activeTint.copy(alpha = 0.65f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -410,44 +393,31 @@ fun NebulaCollapsedDockRow(
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth(clampedProgress)
-                            .height(2.dp)
-                            .background(auraColors.accent.copy(alpha = 0.90f))
-                    )
                 }
             }
-        } else {
-            Spacer(modifier = Modifier.weight(1f))
         }
 
         // Right: Search Orb
         LiquidGlassSurface(
             hazeState = hazeState,
             shape = DockCapsuleShape,
-            cornerRadius = 27.dp,
-            tintColor = auraColors.glassFill,
-            blurRadius = customization.glassBlurDp.dp,
+            cornerRadius = 24.dp,
             refractionStrength = customization.refractionStrength,
             glassComponent = GlassComponent.NAV_BAR,
-            modifier = standaloneSearchModifier
-                .size(54.dp)
-                .specularGlassBorder(
-                    shape = DockCapsuleShape,
-                    topColor = auraColors.glassBorderTop,
-                    bottomColor = auraColors.glassBorderBottom
-                )
-                .clip(DockCapsuleShape)
-                .clickable {
-                    if (customization.hapticFeedbackEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                    onSelectTab(AuraNavTab.SEARCH)
-                }
+            modifier = Modifier.size(48.dp)
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(DockCapsuleShape)
+                    .clickable {
+                        if (customization.hapticFeedbackEnabled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onSelectTab(AuraNavTab.SEARCH)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
                 NebulaAnimatedSearchIcon(
                     active = selectedTab == AuraNavTab.SEARCH,
                     tint = if (selectedTab == AuraNavTab.SEARCH) activeTint else activeTint.copy(alpha = 0.65f),
@@ -458,6 +428,7 @@ fun NebulaCollapsedDockRow(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun FloatingGlassBottomBar(
     selectedTab: AuraNavTab,
@@ -466,7 +437,8 @@ fun FloatingGlassBottomBar(
     modifier: Modifier = Modifier,
     tabs: List<AuraNavTab> = AuraNavTab.entries,
     isCollapsed: Boolean = false,
-    onExpandClick: () -> Unit = {}
+    onExpandClick: () -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -488,12 +460,12 @@ fun FloatingGlassBottomBar(
         // BitChord GlassSpring: dampingRatio = 0.72f, stiffness = 320f
         spring<Float>(dampingRatio = 0.72f, stiffness = 320f)
     }
-    val animatedIndex by animateFloatAsState(
+    val animatedIndexState = animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = glassSpec,
         label = "BottomBarIndicator"
     )
-    val dragLiftScale by animateFloatAsState(
+    val dragLiftScaleState = animateFloatAsState(
         targetValue = if (isDragging) 1.08f else 1f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 250f),
         label = "BottomBarPillLift"
@@ -512,18 +484,11 @@ fun FloatingGlassBottomBar(
             hazeState = hazeState,
             shape = pillShape,
             cornerRadius = 30.dp,
-            tintColor = auraColors.glassFill,
-            blurRadius = customization.glassBlurDp.dp,
             refractionStrength = customization.refractionStrength,
             glassComponent = GlassComponent.NAV_BAR,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp)
-                .specularGlassBorder(
-                    shape = pillShape,
-                    topColor = auraColors.glassBorderTop,
-                    bottomColor = auraColors.glassBorderBottom
-                )
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -533,53 +498,42 @@ fun FloatingGlassBottomBar(
                 val totalWidthPx = with(density) { maxWidth.toPx() }
                 val slotWidth = maxWidth / tabs.size
                 val slotWidthPx = totalWidthPx / tabs.size
+                val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+                val currentOnSelectTab by rememberUpdatedState(onSelectTab)
+                val currentHapticsEnabled by rememberUpdatedState(customization.hapticFeedbackEnabled)
 
                 val gestureModifier = Modifier.pointerInput(tabs, slotWidthPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val startIndex = currentSelectedIndex.toFloat()
                         var totalDx = 0f
                         var startedDrag = false
-                        horizontalDrag(down.id) { change ->
+                        val completed = horizontalDrag(down.id) { change ->
                             val dx = change.position.x - change.previousPosition.x
                             totalDx += dx
                             if (!startedDrag && abs(totalDx) > viewConfiguration.touchSlop) {
                                 startedDrag = true
                                 isDragging = true
+                                dragFraction = startIndex
                             }
                             if (startedDrag) {
                                 change.consume()
-                                val newFraction = ((change.position.x / slotWidthPx) - 0.5f)
+                                dragFraction = (startIndex + totalDx / slotWidthPx)
                                     .coerceIn(0f, (tabs.size - 1).toFloat())
-                                dragFraction = newFraction
-                                val hoveredIndex = newFraction.roundToInt().coerceIn(0, tabs.lastIndex)
-                                if (tabs[hoveredIndex] != selectedTab) {
-                                    if (customization.hapticFeedbackEnabled) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    onSelectTab(tabs[hoveredIndex])
-                                }
                             }
                         }
                         if (startedDrag) {
                             val finalIndex = dragFraction.roundToInt().coerceIn(0, tabs.lastIndex)
                             isDragging = false
-                            onSelectTab(tabs[finalIndex])
+                            if (completed && finalIndex != currentSelectedIndex) {
+                                if (currentHapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                currentOnSelectTab(tabs[finalIndex])
+                            }
                         }
                     }
                 }
-
-                val indicatorFillTop = if (auraColors.isLight) {
-                    Color.Black.copy(alpha = 0.08f)
-                } else {
-                    Color.White.copy(alpha = 0.16f)
-                }
-                val indicatorFillBottom = if (auraColors.isLight) {
-                    Color.Black.copy(alpha = 0.03f)
-                } else {
-                    Color.White.copy(alpha = 0.07f)
-                }
-
-                val lag = abs(targetFraction - animatedIndex).coerceIn(0f, 1f)
 
                 Box(
                     modifier = Modifier
@@ -590,23 +544,17 @@ fun FloatingGlassBottomBar(
                     Box(
                         modifier = Modifier
                             .graphicsLayer {
-                                translationX = animatedIndex * slotWidthPx
-                                scaleX = (1f + lag * PILL_STRETCH) * dragLiftScale
-                                scaleY = (1f - lag * PILL_STRETCH * PILL_SQUASH) * dragLiftScale
+                                val currentAnimatedIndex = animatedIndexState.value
+                                val currentLift = dragLiftScaleState.value
+                                val lag = abs(targetFraction - currentAnimatedIndex).coerceIn(0f, 1f)
+                                translationX = currentAnimatedIndex * slotWidthPx
+                                scaleX = (1f + lag * PILL_STRETCH) * currentLift
+                                scaleY = (1f - lag * PILL_STRETCH * PILL_SQUASH) * currentLift
                             }
                             .width(slotWidth)
                             .fillMaxHeight()
                             .clip(DockInsetIndicatorShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(indicatorFillTop, indicatorFillBottom)
-                                )
-                            )
-                            .specularGlassBorder(
-                                shape = DockInsetIndicatorShape,
-                                topColor = auraColors.glassBorderTop,
-                                bottomColor = auraColors.glassBorderBottom
-                            )
+                            .background(Color.White.copy(alpha = 0.22f))
                     )
 
                     Row(
@@ -630,6 +578,13 @@ fun FloatingGlassBottomBar(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .let {
+                                        if (sharedTransitionScope != null) {
+                                            with(sharedTransitionScope) { it.skipToLookaheadSize() }
+                                        } else {
+                                            it
+                                        }
+                                    }
                                     .clip(DockInsetIndicatorShape)
                                     .clickable(
                                         enabled = !isCollapsed,
@@ -654,10 +609,10 @@ fun FloatingGlassBottomBar(
                                     }
                                 ) {
                                     when (tab) {
-                                        AuraNavTab.HOME -> NebulaAnimatedHomeIcon(active = isSelected, tint = tint, size = 24.dp)
-                                        AuraNavTab.EXPLORE -> NebulaAnimatedExploreIcon(active = isSelected, tint = tint, size = 24.dp)
-                                        AuraNavTab.LIBRARY -> NebulaAnimatedLibraryIcon(active = isSelected, tint = tint, size = 24.dp)
-                                        AuraNavTab.SEARCH -> NebulaAnimatedSearchIcon(active = isSelected, tint = tint, size = 24.dp)
+                                        AuraNavTab.HOME -> NebulaAnimatedHomeIcon(active = isSelected, tint = tint, size = 28.dp)
+                                        AuraNavTab.EXPLORE -> NebulaAnimatedExploreIcon(active = isSelected, tint = tint, size = 28.dp)
+                                        AuraNavTab.LIBRARY -> NebulaAnimatedLibraryIcon(active = isSelected, tint = tint, size = 28.dp)
+                                        AuraNavTab.SEARCH -> NebulaAnimatedSearchIcon(active = isSelected, tint = tint, size = 28.dp)
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(1.dp))
@@ -667,9 +622,10 @@ fun FloatingGlassBottomBar(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
                                         letterSpacing = 0.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        fontWeight = FontWeight.SemiBold
                                     ),
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

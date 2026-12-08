@@ -1,11 +1,13 @@
 package com.auramusic.core.ui.motion
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -77,8 +79,16 @@ fun Modifier.playerDockArt(
     corner: Dp = 8.dp,
 ): Modifier {
     if (dock == null) return this
+    var lastCoords by remember(dock) { mutableStateOf<LayoutCoordinates?>(null) }
+    DisposableEffect(dock) {
+        onDispose {
+            lastCoords?.let { dock.clearMiniArt(it) }
+            lastCoords = null
+        }
+    }
     return this
         .onGloballyPositioned { coords ->
+            lastCoords = coords
             dock.reportMiniArt(coords, corner)
         }
         .graphicsLayer {

@@ -9,10 +9,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,9 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
@@ -77,7 +77,8 @@ fun MeshGradientBackground(
     artworkUrl: String?,
     modifier: Modifier = Modifier,
     baseColor: Color = AuraTheme.colors.obsidian,
-    fallbackPalette: MeshPalette = MeshPalette.Default
+    fallbackPalette: MeshPalette = MeshPalette.Default,
+    paused: Boolean = false
 ) {
     val context = LocalContext.current
     val customization = LocalUiCustomization.current
@@ -158,7 +159,7 @@ fun MeshGradientBackground(
     val reduceMotion = rememberReduceMotion()
     val phase1State: androidx.compose.runtime.State<Float>?
     val phase2State: androidx.compose.runtime.State<Float>?
-    if (reduceMotion) {
+    if (reduceMotion || paused) {
         phase1State = null
         phase2State = null
     } else {
@@ -183,78 +184,73 @@ fun MeshGradientBackground(
         )
     }
 
-    Box(modifier = modifier.background(baseColor)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 0f || h <= 0f) return@Canvas
+    Box(
+        modifier = modifier
+            .background(baseColor)
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                if (w <= 0f || h <= 0f) {
+                    return@drawWithCache onDrawBehind {}
+                }
 
-            val phase1 = phase1State?.value ?: 0.6f
-            val phase2 = phase2State?.value ?: 1.4f
-            val c1 = c1State.value
-            val c2 = c2State.value
-            val c3 = c3State.value
-            val c4 = c4State.value
-            val maxDim = maxOf(w, h)
+                val maxDim = maxOf(w, h)
+                val r1 = maxDim * 0.72f
+                val r2 = maxDim * 0.68f
+                val r3 = maxDim * 0.70f
+                val r4 = maxDim * 0.64f
 
-            val center1 = Offset(
-                x = w * (0.28f + 0.14f * cos(phase1)),
-                y = h * (0.24f + 0.12f * sin(phase1))
-            )
-            val center2 = Offset(
-                x = w * (0.76f + 0.12f * sin(phase2)),
-                y = h * (0.34f + 0.14f * cos(phase1 * 0.8f))
-            )
-            val center3 = Offset(
-                x = w * (0.35f + 0.16f * sin(phase1 + 1.2f)),
-                y = h * (0.74f + 0.12f * cos(phase2))
-            )
-            val center4 = Offset(
-                x = w * (0.74f + 0.14f * cos(phase2 + 0.7f)),
-                y = h * (0.78f + 0.10f * sin(phase2))
-            )
+                val b1 = Brush.radialGradient(
+                    colors = listOf(c1State.value.copy(alpha = 0.78f * alphaScale), Color.Transparent),
+                    center = Offset.Zero,
+                    radius = r1
+                )
+                val b2 = Brush.radialGradient(
+                    colors = listOf(c2State.value.copy(alpha = 0.70f * alphaScale), Color.Transparent),
+                    center = Offset.Zero,
+                    radius = r2
+                )
+                val b3 = Brush.radialGradient(
+                    colors = listOf(c3State.value.copy(alpha = 0.65f * alphaScale), Color.Transparent),
+                    center = Offset.Zero,
+                    radius = r3
+                )
+                val b4 = Brush.radialGradient(
+                    colors = listOf(c4State.value.copy(alpha = 0.58f * alphaScale), Color.Transparent),
+                    center = Offset.Zero,
+                    radius = r4
+                )
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(c1.copy(alpha = 0.78f * alphaScale), Color.Transparent),
-                    center = center1,
-                    radius = maxDim * 0.72f
-                ),
-                radius = maxDim * 0.72f,
-                center = center1
-            )
+                onDrawBehind {
+                    val phase1 = phase1State?.value ?: 0.6f
+                    val phase2 = phase2State?.value ?: 1.4f
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(c2.copy(alpha = 0.70f * alphaScale), Color.Transparent),
-                    center = center2,
-                    radius = maxDim * 0.68f
-                ),
-                radius = maxDim * 0.68f,
-                center = center2
-            )
+                    val x1 = w * (0.28f + 0.14f * cos(phase1))
+                    val y1 = h * (0.24f + 0.12f * sin(phase1))
+                    translate(left = x1, top = y1) {
+                        drawCircle(brush = b1, radius = r1, center = Offset.Zero)
+                    }
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(c3.copy(alpha = 0.65f * alphaScale), Color.Transparent),
-                    center = center3,
-                    radius = maxDim * 0.70f
-                ),
-                radius = maxDim * 0.70f,
-                center = center3
-            )
+                    val x2 = w * (0.76f + 0.12f * sin(phase2))
+                    val y2 = h * (0.34f + 0.14f * cos(phase1 * 0.8f))
+                    translate(left = x2, top = y2) {
+                        drawCircle(brush = b2, radius = r2, center = Offset.Zero)
+                    }
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(c4.copy(alpha = 0.58f * alphaScale), Color.Transparent),
-                    center = center4,
-                    radius = maxDim * 0.64f
-                ),
-                radius = maxDim * 0.64f,
-                center = center4
-            )
-        }
-    }
+                    val x3 = w * (0.35f + 0.16f * sin(phase1 + 1.2f))
+                    val y3 = h * (0.74f + 0.12f * cos(phase2))
+                    translate(left = x3, top = y3) {
+                        drawCircle(brush = b3, radius = r3, center = Offset.Zero)
+                    }
+
+                    val x4 = w * (0.74f + 0.14f * cos(phase2 + 0.7f))
+                    val y4 = h * (0.78f + 0.10f * sin(phase2))
+                    translate(left = x4, top = y4) {
+                        drawCircle(brush = b4, radius = r4, center = Offset.Zero)
+                    }
+                }
+            }
+    )
 }
 
 private fun Int.clampForMesh(maxLightness: Float, minSaturation: Float): Int {

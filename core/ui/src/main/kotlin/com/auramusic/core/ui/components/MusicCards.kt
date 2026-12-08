@@ -1,17 +1,22 @@
 package com.auramusic.core.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.auramusic.core.ui.glass.GlassComponent
 import com.auramusic.core.ui.glass.LocalEchoGlassSettings
 import com.auramusic.core.ui.glass.resolvedTextColor
@@ -81,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -100,18 +106,27 @@ import com.auramusic.core.ui.theme.AuraTypographyTokens
 import com.auramusic.core.ui.theme.LocalUiCustomization
 import dev.chrisbanes.haze.HazeState
 
-private fun resolveHighResArtworkUrl(url: String?): String? {
+private fun resolveHighResArtworkUrl(url: String?, decodeSizePx: Int): String? {
     val clean = url?.trim()?.takeIf { it.isNotBlank() } ?: return null
     return when {
         clean.contains("googleusercontent.com") || clean.contains("ggpht.com") -> {
-            "${clean.substringBefore("=")}=w1080-h1080-l90-rj"
+            val targetDim = when {
+                decodeSizePx <= 320 -> 300
+                decodeSizePx > 512 -> 1080
+                else -> 544
+            }
+            "${clean.substringBefore("=")}=w$targetDim-h$targetDim-l90-rj"
         }
         clean.contains("i.ytimg.com") || clean.contains("img.youtube.com") -> {
-            clean.substringBefore("?")
-                .replace("/default.jpg", "/hq720.jpg")
-                .replace("/mqdefault.jpg", "/hq720.jpg")
-                .replace("/hqdefault.jpg", "/hq720.jpg")
-                .replace("/sddefault.jpg", "/hq720.jpg")
+            if (decodeSizePx <= 320) {
+                clean
+            } else {
+                clean.substringBefore("?")
+                    .replace("/default.jpg", "/hq720.jpg")
+                    .replace("/mqdefault.jpg", "/hq720.jpg")
+                    .replace("/hqdefault.jpg", "/hq720.jpg")
+                    .replace("/sddefault.jpg", "/hq720.jpg")
+            }
         }
         else -> clean
     }
@@ -128,7 +143,7 @@ fun AuraArtwork(
 ) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(cornerRadius)
-    val highResUrl = remember(artworkUrl) { resolveHighResArtworkUrl(artworkUrl) }
+    val highResUrl = remember(artworkUrl, decodeSizePx) { resolveHighResArtworkUrl(artworkUrl, decodeSizePx) }
     val request = remember(highResUrl, context, decodeSizePx) {
         ImageRequest.Builder(context)
             .data(highResUrl)
@@ -408,7 +423,7 @@ fun PlaylistHeroCard(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Warm burgundy-maroon bottom scrim for crisp copper-ivory typography
+        // Obsidian bottom scrim for crisp typography
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -416,7 +431,7 @@ fun PlaylistHeroCard(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
                         0.42f to Color.Transparent,
-                        1.0f to Color(0xEB240404)
+                        1.0f to AuraTheme.colors.obsidian.copy(alpha = 0.88f)
                     )
                 )
         )
@@ -451,13 +466,15 @@ private const val MINI_PULL_BIAS = 1.5f
 private val MINI_SWIPE_THRESHOLD = 72.dp
 private val MINI_PULL_LIFT_EASE = 72.dp
 private const val MINI_PULL_LIFT_RATE = 0.5f
+private const val MINI_SWIPE_RESISTANCE = 0.45f
+private val TRANSPORT_GAP = 8.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingMiniPlayer(
     track: Track,
     isPlaying: Boolean,
-    progress: Float,
+    progress: Float = 0f,
     hazeState: HazeState?,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -480,21 +497,30 @@ fun FloatingMiniPlayer(
     val playerDock = LocalPlayerDock.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val clampedProgress = progress.coerceIn(0f, 1f)
+    val haptics = LocalHapticFeedback.current
     val pillShape = RoundedCornerShape(percent = 50)
     val defaultPrimary = if (auraColors.isLight) auraColors.textPrimary else Color.White
     val primaryTextColor = echoGlass.resolvedTextColor(defaultPrimary)
     val secondaryTextColor = primaryTextColor.copy(alpha = 0.70f)
 
-    val pullLift = remember { Animatable(0f) }
+    var pullLiftPx by remember { mutableFloatStateOf(0f) }
+    var swipeOffsetPx by remember { mutableFloatStateOf(0f) }
     val swipeThresholdPx = with(density) { MINI_SWIPE_THRESHOLD.toPx() }
     val pullEasePx = with(density) { MINI_PULL_LIFT_EASE.toPx() }
+
+    val currentOnExpand by rememberUpdatedState(onExpand)
+    val currentOnSkipNext by rememberUpdatedState(onSkipNext)
+    val currentOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
+    val currentOnPullDrag by rememberUpdatedState(onPullDrag)
+    val currentOnPullRelease by rememberUpdatedState(onPullRelease)
+    val currentHapticsEnabled by rememberUpdatedState(customization.hapticFeedbackEnabled)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                translationY = -pullLift.value
+                translationY = -pullLiftPx
+                translationX = swipeOffsetPx
             },
         contentAlignment = Alignment.CenterStart
     ) {
@@ -502,20 +528,13 @@ fun FloatingMiniPlayer(
             hazeState = hazeState,
             shape = pillShape,
             cornerRadius = 28.dp,
-            tintColor = auraColors.glassFill,
-            blurRadius = customization.glassBlurDp.dp,
             refractionStrength = customization.refractionStrength,
             glassComponent = GlassComponent.MINI_PLAYER,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
-                .border(
-                    width = 0.5.dp,
-                    color = Color.White.copy(alpha = 0.10f),
-                    shape = pillShape
-                )
                 .springPressScale(interactionSource = interactionSource, pressedScale = 0.985f)
-                .pointerInput(onExpand, onSkipNext, onSkipPrevious, onPullDrag, onPullRelease) {
+                .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val velocityTracker = VelocityTracker()
@@ -525,6 +544,7 @@ fun FloatingMiniPlayer(
                         var lockedVertical = false
                         var lockedHorizontal = false
                         var pulledTotal = 0f
+                        var crossedSwipeThreshold = false
                         drag(down.id) { change ->
                             val delta = change.positionChange()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
@@ -541,35 +561,61 @@ fun FloatingMiniPlayer(
                             }
                             if (lockedVertical) {
                                 change.consume()
-                                onPullDrag(delta.y)
+                                currentOnPullDrag(delta.y)
                                 pulledTotal = (pulledTotal - delta.y).coerceAtLeast(0f)
-                                val liftPx = if (pullEasePx > 0f) {
+                                pullLiftPx = if (pullEasePx > 0f) {
                                     MINI_PULL_LIFT_RATE * 2f * pullEasePx * (sqrt(1f + pulledTotal / pullEasePx) - 1f)
                                 } else {
                                     0f
                                 }
-                                scope.launch { pullLift.snapTo(liftPx) }
                             } else if (lockedHorizontal) {
                                 change.consume()
+                                swipeOffsetPx = totalDx * MINI_SWIPE_RESISTANCE
+                                val nowCrossed = abs(totalDx) >= swipeThresholdPx
+                                if (nowCrossed && !crossedSwipeThreshold) {
+                                    crossedSwipeThreshold = true
+                                    if (currentHapticsEnabled) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                } else if (!nowCrossed) {
+                                    crossedSwipeThreshold = false
+                                }
                             }
                         }
                         if (lockedVertical) {
                             val vy = velocityTracker.calculateVelocity().y
-                            onPullRelease(vy)
+                            currentOnPullRelease(vy)
+                            val startLift = pullLiftPx
                             scope.launch {
-                                pullLift.animateTo(
+                                animate(
+                                    initialValue = startLift,
                                     targetValue = 0f,
                                     animationSpec = spring(
                                         dampingRatio = 0.65f,
                                         stiffness = Spring.StiffnessMediumLow
                                     )
-                                )
+                                ) { value, _ ->
+                                    pullLiftPx = value
+                                }
                             }
                         } else if (lockedHorizontal) {
                             if (totalDx <= -swipeThresholdPx) {
-                                onSkipNext()
+                                currentOnSkipNext()
                             } else if (totalDx >= swipeThresholdPx) {
-                                onSkipPrevious()
+                                currentOnSkipPrevious()
+                            }
+                            val startSwipe = swipeOffsetPx
+                            scope.launch {
+                                animate(
+                                    initialValue = startSwipe,
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.72f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ) { value, _ ->
+                                    swipeOffsetPx = value
+                                }
                             }
                         }
                     }
@@ -577,108 +623,102 @@ fun FloatingMiniPlayer(
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
-                    onClick = onExpand
+                    onClick = { currentOnExpand() }
                 )
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Row(
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(40.dp)
+                        .playerDockArt(dock = playerDock, corner = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .playerDockArt(dock = playerDock, corner = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AuraArtwork(
-                            artworkUrl = track.artworkUrl,
-                            contentDescription = track.title,
-                            cornerRadius = 8.dp,
-                            decodeSizePx = 256,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        if (isPlaying) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0x55060510)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                DotMatrixEqualizer(
-                                    isPlaying = true,
-                                    color = Color.White,
-                                    size = 14.dp
-                                )
-                            }
+                    AuraArtwork(
+                        artworkUrl = track.artworkUrl,
+                        contentDescription = track.title,
+                        cornerRadius = 8.dp,
+                        decodeSizePx = 256,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (isPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0x55060510)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DotMatrixEqualizer(
+                                isPlaying = true,
+                                color = Color.White,
+                                size = 14.dp
+                            )
                         }
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = primaryTextColor,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                        )
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = secondaryTextColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    // Play / Pause with 40dp glyph slot & spring press
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .springPressScale(pressedScale = 0.86f, onClick = onTogglePlayPause),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = primaryTextColor,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    // Skip Next with 40dp glyph slot & spring press
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .springPressScale(pressedScale = 0.86f, onClick = onSkipNext),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Next",
-                            tint = primaryTextColor.copy(alpha = 0.88f),
-                            modifier = Modifier.size(24.dp)
-                        )
                     }
                 }
 
-                // Sleek integrated progress hairline along the bottom edge
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = primaryTextColor,
+                        maxLines = 1,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                    )
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = secondaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Play / Pause with 32dp glyph & spring press
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth(clampedProgress)
-                        .height(2.dp)
-                        .background(auraColors.accent.copy(alpha = 0.92f))
-                )
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .springPressScale(pressedScale = 0.86f, onClick = onTogglePlayPause),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = primaryTextColor,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(TRANSPORT_GAP))
+
+                // Skip Next with 25dp glyph (scaleY = 0.85f) & spring press
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .springPressScale(pressedScale = 0.86f, onClick = onSkipNext),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Next",
+                        tint = primaryTextColor.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .size(25.dp)
+                            .graphicsLayer { scaleY = 0.85f }
+                    )
+                }
             }
         }
     }

@@ -1,8 +1,10 @@
 package com.auramusic.app
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.auramusic.core.audio.PlaybackController
 import com.auramusic.core.audio.SoundConfigRepository
 import com.auramusic.core.database.dao.PlaylistDao
@@ -55,6 +57,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class AuraViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val playbackController: PlaybackController,
     private val soundConfigRepository: SoundConfigRepository,
     private val uiCustomizationRepository: UiCustomizationRepository,
@@ -219,6 +222,15 @@ class AuraViewModel @Inject constructor(
         refreshExploreCharts()
         observeLyricsAndTrackEvents()
         observeIntegrationsFlags()
+        observeSmartFade()
+    }
+
+    private fun observeSmartFade() {
+        viewModelScope.launch {
+            AuraSettingsDataStore.smartFade(context).collectLatest { enabled ->
+                playbackController.automixEnabled = enabled
+            }
+        }
     }
 
     private fun observeIntegrationsFlags() {
@@ -363,6 +375,10 @@ class AuraViewModel @Inject constructor(
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+        if (query.isBlank()) {
+            _searchResults.value = emptyList()
+            _isSearching.value = false
+        }
     }
 
     fun executeSearch(query: String = _searchQuery.value) {

@@ -1,6 +1,7 @@
 package com.auramusic.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -17,19 +18,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -74,6 +76,9 @@ import com.auramusic.core.ui.glass.NebulaAnimatedSettingsIcon
 import com.auramusic.core.ui.reactbits.ShinyText
 import com.auramusic.core.ui.theme.AuraFonts
 import com.auramusic.core.ui.theme.AuraTheme
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -95,6 +100,7 @@ enum class NebulaAvatarPreset(val id: String, val label: String, val drawableRes
  * Progressive Top Blur overlay confined strictly to the status-bar fade band
  * so it feathers out smoothly before touching the header title or capsule pill.
  */
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 fun ProgressiveTopBlurOverlay(
     enabled: Boolean,
@@ -114,16 +120,12 @@ fun ProgressiveTopBlurOverlay(
                     tint = HazeTint(AuraTheme.colors.obsidian.copy(alpha = 0.22f)),
                     blurRadius = 14.dp
                 )
-            )
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Black,
-                        0.65f to Color.Black.copy(alpha = 0.55f),
-                        1.0f to Color.Transparent
-                    ),
-                    blendMode = BlendMode.DstIn
+            ) {
+                inputScale = HazeInputScale.Fixed(0.33f)
+                progressive = HazeProgressive.verticalGradient(
+                    easing = EaseInOut,
+                    startIntensity = 1f,
+                    endIntensity = 0f
                 )
             }
     )
@@ -158,7 +160,7 @@ fun NebulaTopHeaderBar(
     var settingsTrigger by remember { mutableIntStateOf(0) }
 
     val squirclePill = RoundedCornerShape(22.dp)
-    val squircleAvatar = RoundedCornerShape(17.dp)
+    val squircleAvatar = RoundedCornerShape(14.dp)
 
     Row(
         modifier = modifier
@@ -174,21 +176,27 @@ fun NebulaTopHeaderBar(
                     fontFamily = AuraFonts.InstrumentSerif,
                     fontSize = 38.sp,
                     lineHeight = 42.sp,
-                    color = AuraTheme.colors.textPrimary
+                    color = AuraTheme.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
-                    color = AuraTheme.colors.textPrimary
+                    color = AuraTheme.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = AuraTheme.colors.textSecondary
+                    color = AuraTheme.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -206,16 +214,16 @@ fun NebulaTopHeaderBar(
                     )
                 )
                 .border(1.dp, AuraTheme.colors.glassBorderTop, squirclePill)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             IconButton(
                 onClick = {
                     downloadPulse++
                     showDownloadsSheet = true
                 },
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 NebulaAnimatedDownloadIcon(
                     tint = AuraTheme.colors.textPrimary,
@@ -239,7 +247,7 @@ fun NebulaTopHeaderBar(
                         settingsTrigger++
                         onOpenSettings()
                     },
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     NebulaAnimatedSettingsIcon(
                         trigger = settingsTrigger,
@@ -251,30 +259,37 @@ fun NebulaTopHeaderBar(
 
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(squircleAvatar)
-                    .border(1.dp, AuraTheme.colors.glassBorderTop, squircleAvatar)
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable { showAvatarPicker = true },
                 contentAlignment = Alignment.Center
             ) {
-                val photoUri = uiConfig.customAvatarUri
-                    ?: accountsState.youtubeMusicAccountPhotoUrl?.takeIf { accountsState.youtubeMusicConnected }
-                if (!photoUri.isNullOrBlank()) {
-                    AuraArtwork(
-                        artworkUrl = photoUri,
-                        contentDescription = "Account Avatar",
-                        cornerRadius = 14.dp,
-                        showSpecularBorder = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    val preset = NebulaAvatarPreset.fromId(uiConfig.cosmicAvatarPreset)
-                    Image(
-                        painter = painterResource(id = preset.drawableRes),
-                        contentDescription = preset.label,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(squircleAvatar)
+                        .border(1.dp, AuraTheme.colors.glassBorderTop, squircleAvatar),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val photoUri = uiConfig.customAvatarUri
+                        ?: accountsState.youtubeMusicAccountPhotoUrl?.takeIf { accountsState.youtubeMusicConnected }
+                    if (!photoUri.isNullOrBlank()) {
+                        AuraArtwork(
+                            artworkUrl = photoUri,
+                            contentDescription = "Account Avatar",
+                            cornerRadius = 14.dp,
+                            showSpecularBorder = false,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        val preset = NebulaAvatarPreset.fromId(uiConfig.cosmicAvatarPreset)
+                        Image(
+                            painter = painterResource(id = preset.drawableRes),
+                            contentDescription = preset.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
@@ -291,6 +306,7 @@ fun NebulaTopHeaderBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -410,6 +426,7 @@ fun NebulaTopHeaderBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -435,7 +452,7 @@ fun NebulaTopHeaderBar(
                     )
                 } else {
                     LazyColumn(
-                        modifier = Modifier.height(360.dp),
+                        modifier = Modifier.heightIn(max = 360.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         itemsIndexed(downloadedTracks, key = { _, t -> "dl_${t.id}" }) { index, track ->
@@ -447,7 +464,10 @@ fun NebulaTopHeaderBar(
                                     onPlayTracks(downloadedTracks, index)
                                 },
                                 onToggleLike = { onToggleLike(track) },
-                                onMoreClick = { onTrackMoreClick(track) }
+                                onMoreClick = {
+                                    showDownloadsSheet = false
+                                    onTrackMoreClick(track)
+                                }
                             )
                         }
                     }

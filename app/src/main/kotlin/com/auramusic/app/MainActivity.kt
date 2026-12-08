@@ -67,6 +67,12 @@ import com.auramusic.core.ui.motion.PlayerSheetMotion
 import com.auramusic.core.ui.motion.PlayerSheetShape
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -226,7 +232,11 @@ private fun AuraRootScreen(
     val artistPhotos by viewModel.artistPhotos.collectAsStateWithLifecycle()
     val spotifyPlaylists by viewModel.spotifyPlaylists.collectAsStateWithLifecycle()
     val hazeState = remember { HazeState() }
-    val appBackdrop = rememberLayerBackdrop()
+    val baseBg = AuraTheme.colors.background
+    val appBackdrop = rememberLayerBackdrop {
+        drawRect(baseBg)
+        drawContent()
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val motionScope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -241,6 +251,7 @@ private fun AuraRootScreen(
     val playerDock = remember(playerSheetMotion) {
         PlayerDock(sheetOffsetProvider = { if (playerSheetMotion.holding) playerSheetMotion.held else 0f })
     }
+    val reduceMotion by AuraSettingsDataStore.reduceAnim(context).collectAsStateWithLifecycle(initialValue = false)
 
     // System Back navigation
     BackHandler(
@@ -253,7 +264,10 @@ private fun AuraRootScreen(
         when {
             statsForNerdsTarget != null -> statsForNerdsTarget = null
             trackOptionsTarget != null -> trackOptionsTarget = null
-            showNowPlaying -> showNowPlaying = false
+            showNowPlaying -> {
+                if (reduceMotion) showNowPlaying = false
+                else playerSheetMotion.close { showNowPlaying = false }
+            }
             overlayScreen != OverlayScreen.NONE -> overlayScreen = OverlayScreen.NONE
             selectedTab != AuraNavTab.HOME -> {
                 selectedTab = AuraNavTab.HOME
@@ -337,7 +351,6 @@ private fun AuraRootScreen(
     val glassPl by AuraSettingsDataStore.glassPlayer(context).collectAsStateWithLifecycle(initialValue = true)
     val glassMp by AuraSettingsDataStore.glassMiniPlayer(context).collectAsStateWithLifecycle(initialValue = true)
     val glassNb by AuraSettingsDataStore.glassNavBar(context).collectAsStateWithLifecycle(initialValue = true)
-    val reduceMotion by AuraSettingsDataStore.reduceAnim(context).collectAsStateWithLifecycle(initialValue = false)
     val echoGlassState = remember(
         glassGlobal, glassVibrancy, glassBlur, glassLensH, glassLensA, glassOp,
         glassTintInt, glassTextInt, glassChrom, glassDepth, glassPl, glassMp, glassNb
@@ -368,36 +381,42 @@ private fun AuraRootScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(AuraTheme.colors.background)
+                .drawWithContent {
+                    if (!showNowPlaying || playerDock.openFraction() < 1f) {
+                        drawContent()
+                    }
+                }
         ) {
-            Box(
-                modifier = Modifier.fillMaxSize()
-            ) {
+            val backdropCaptureMod = Modifier
+                .fillMaxSize()
+                .then(
+                    if (echoGlassState.globalEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.layerBackdrop(appBackdrop)
+                    } else {
+                        Modifier
+                    }
+                )
+                .then(
+                    if (uiConfig.progressiveTopBlur) Modifier.hazeSource(state = hazeState) else Modifier
+                )
+            Box(modifier = backdropCaptureMod) {
                 ShaderGradientPaisleyBackdrop(
-                    useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY
+                    useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY,
+                    paused = showNowPlaying || reduceMotion
                 )
                 AnimatedContent(
                     targetState = overlayScreen to selectedTab,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .layerBackdrop(appBackdrop)
-                        .hazeSource(state = hazeState),
+                    modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
-                        val (_, oldTab) = initialState
-                        val (newOverlay, newTab) = targetState
-                        if (newOverlay != OverlayScreen.NONE || initialState.first != OverlayScreen.NONE) {
-                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))) togetherWith
-                                (fadeOut(tween(160)) + scaleOut(targetScale = 0.98f))
+                        if (targetState.first != OverlayScreen.NONE || initialState.first != OverlayScreen.NONE) {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(180))
                         } else {
-                            val dir = if (newTab.ordinal >= oldTab.ordinal) 1 else -1
-                            (slideInHorizontally(
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-                            ) { fullWidth -> (fullWidth * 0.14f * dir).toInt() } + fadeIn(tween(200)) + scaleIn(initialScale = 0.98f)) togetherWith
-                                (slideOutHorizontally(tween(160)) { fullWidth -> (-fullWidth * 0.10f * dir).toInt() } + fadeOut(tween(150)))
+                            EnterTransition.None togetherWith ExitTransition.None
                         }
                     },
                     label = "nebulaPageMorph"
                 ) { (activeOverlay, activeTab) ->
-                    DotMatrixRevealContainer(revealKey = activeOverlay to activeTab) {
+                    Box(Modifier.fillMaxSize()) {
                         when (activeOverlay) {
                 OverlayScreen.SETTINGS -> SettingsScreen(
                     soundConfig = soundConfig,
@@ -459,7 +478,6 @@ private fun AuraRootScreen(
                         artistPhotos = artistPhotos,
                         accountsState = accountsState,
                         uiConfig = uiConfig,
-                        aiRecommendation = aiRecommendation,
                         isLoading = isLoadingHome,
                         currentTrackId = currentTrack?.id,
                         onPlayTracks = viewModel::playTracks,
@@ -472,7 +490,6 @@ private fun AuraRootScreen(
                                 viewModel.playTracks(playlist.tracks, 0)
                             }
                         },
-                        onOpenAiHub = { overlayScreen = OverlayScreen.AI_HUB },
                         onOpenSettings = { overlayScreen = OverlayScreen.SETTINGS },
                         onUpdateUiConfig = { newCfg -> viewModel.updateUiCustomization { newCfg } },
                         onPickAvatarPhoto = {
@@ -497,9 +514,13 @@ private fun AuraRootScreen(
                         onSearch = { viewModel.executeSearch() },
                         onPlayTracks = viewModel::playTracks,
                         onToggleLike = viewModel::toggleLike,
-                        onDownloadTrack = viewModel::downloadTrack,
                         onTrackMoreClick = { trackOptionsTarget = it },
-                        bottomInsetPadding = bottomOverlayPadding
+                        bottomInsetPadding = bottomOverlayPadding,
+                        onScrollDirectionChanged = { scrollingDown ->
+                            if (uiConfig.collapsibleBottomBar) {
+                                isBottomBarCollapsed = scrollingDown
+                            }
+                        }
                     )
 
                     AuraNavTab.EXPLORE -> ExploreScreen(
@@ -600,9 +621,6 @@ private fun AuraRootScreen(
             uiConfig.collapsibleBottomBar &&
             overlayScreen == OverlayScreen.NONE
 
-        val livePosForDock by viewModel.positionMs.collectAsStateWithLifecycle()
-        val dockProgress = if (durationMs > 0L) (livePosForDock.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-
         if (overlayScreen == OverlayScreen.NONE) {
             BottomFadeScrim(
                 hasMiniPlayer = currentTrack != null,
@@ -666,7 +684,7 @@ private fun AuraRootScreen(
                     },
                     track = currentTrack,
                     isPlaying = isPlaying,
-                    progress = dockProgress,
+                    progress = 0f,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSkipNext = viewModel::skipNext,
                     onExpandPlayer = {
@@ -716,17 +734,22 @@ private fun AuraRootScreen(
 
         if (showNowPlaying && currentTrack != null) {
             val activeTrack = currentTrack!!
-            val modalSheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = true,
-                confirmValueChange = { newValue ->
-                    if (newValue == androidx.compose.material3.SheetValue.Hidden && !reduceMotion) {
-                        playerSheetMotion.close { showNowPlaying = false }
-                        false
-                    } else {
-                        true
+            val modalSheetState = remember {
+                SheetState(
+                    skipPartiallyExpanded = true,
+                    positionalThreshold = { with(density) { 56.dp.toPx() } },
+                    velocityThreshold = { with(density) { 125.dp.toPx() } },
+                    initialValue = if (playerSheetMotion.holding || !reduceMotion) SheetValue.Expanded else SheetValue.Hidden,
+                    confirmValueChange = { newValue ->
+                        if (newValue == SheetValue.Hidden && !reduceMotion) {
+                            playerSheetMotion.close { showNowPlaying = false }
+                            false
+                        } else {
+                            true
+                        }
                     }
-                }
-            )
+                )
+            }
             ModalBottomSheet(
                 onDismissRequest = {
                     if (reduceMotion) {
@@ -741,6 +764,7 @@ private fun AuraRootScreen(
                 containerColor = Color.Transparent,
                 scrimColor = if (reduceMotion) androidx.compose.material3.BottomSheetDefaults.ScrimColor else Color.Transparent,
                 dragHandle = null,
+                contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
                 properties = ModalBottomSheetProperties(shouldDismissOnBackPress = reduceMotion)
             ) {
                 val sheetView = LocalView.current
@@ -750,12 +774,12 @@ private fun AuraRootScreen(
                         playerSheetMotion.attachWindow(dialogWindow)
                     }
                 }
-                val openFrac = playerDock.openFraction()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .offset { IntOffset(0, playerSheetMotion.contentOffsetPx()) }
                         .drawBehind {
+                            val openFrac = playerDock.openFraction()
                             if (!reduceMotion && openFrac > 0f && !(openFrac >= 1f && playerDock.attached)) {
                                 drawRect(Color.Black.copy(alpha = 0.32f * openFrac))
                             }

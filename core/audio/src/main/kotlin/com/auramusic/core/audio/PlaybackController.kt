@@ -3,10 +3,12 @@ package com.auramusic.core.audio
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -88,6 +90,13 @@ class PlaybackController @Inject constructor(
             audioOutputMonitor.resumeOnBluetoothEnabled = value
         }
 
+    val automixEnabledState: StateFlow<Boolean> = audioOutputMonitor.automixEnabledState
+    var automixEnabled: Boolean
+        get() = audioOutputMonitor.automixEnabled
+        set(value) {
+            audioOutputMonitor.automixEnabled = value
+        }
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private val controllerReady = CompletableDeferred<MediaController>()
@@ -148,6 +157,12 @@ class PlaybackController @Inject constructor(
         ) {
             syncPositionAndDuration()
         }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "PlaybackController player error: ${error.errorCodeName}", error)
+            _isPlaying.value = mediaController?.isPlaying == true
+            syncPositionAndDuration()
+        }
     }
 
     init {
@@ -193,11 +208,35 @@ class PlaybackController @Inject constructor(
         withController { controller ->
             if (controller.isPlaying) {
                 controller.pause()
-            } else {
-                if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
-                    controller.prepare()
+                return@withController
+            }
+
+            when (controller.playbackState) {
+                Player.STATE_ENDED -> {
+                    val lastIndex = (controller.mediaItemCount - 1).coerceAtLeast(0)
+                    if (controller.mediaItemCount > 0 && controller.currentMediaItemIndex >= lastIndex) {
+                        controller.seekToDefaultPosition(0)
+                    } else {
+                        controller.seekTo(0L)
+                    }
+                    controller.play()
                 }
-                controller.play()
+                Player.STATE_IDLE -> {
+                    if (controller.mediaItemCount > 0) {
+                        controller.prepare()
+                        controller.play()
+                    } else {
+                        val savedQueue = trackQueueRegistry.queue.value
+                        if (savedQueue.isNotEmpty()) {
+                            val currentId = _currentTrack.value?.id
+                            val currentIndex = savedQueue.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+                            playTracks(savedQueue, currentIndex)
+                        }
+                    }
+                }
+                else -> {
+                    controller.play()
+                }
             }
         }
     }
@@ -240,9 +279,13 @@ class PlaybackController @Inject constructor(
     }
 
     fun playNext(track: Track) {
-        trackQueueRegistry.appendToQueue(track)
         withController { controller ->
-            val nextIdx = (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
+            val nextIdx = if (controller.mediaItemCount == 0) {
+                0
+            } else {
+                (controller.currentMediaItemIndex + 1).coerceIn(0, controller.mediaItemCount)
+            }
+            trackQueueRegistry.insertInQueue(nextIdx, track)
             controller.addMediaItem(nextIdx, track.toMediaItem())
         }
     }
@@ -457,6 +500,7 @@ class PlaybackController @Inject constructor(
     }
 
     companion object {
+        private const val TAG = "PlaybackController"
         private const val POSITION_POLL_INTERVAL_MS = 250L
         private const val RESTART_THRESHOLD_MS = 3_000L
         private const val SLEEP_TIMER_TICK_MS = 1_000L

@@ -73,6 +73,7 @@ class PlayerSheetMotion(
     var fullHeightPx = 2000f
 
     private var settle: Job? = null
+    private var closing = false
 
     fun contentOffsetPx(): Int = if (held.isNaN()) 0 else held.roundToInt()
 
@@ -103,8 +104,9 @@ class PlayerSheetMotion(
         }
     }
 
-    fun open() {
+    fun open(initialVelocity: Float = 0f) {
         settle?.cancel()
+        closing = false
         passTouchesThrough(false)
         shown = true
         setShown(true)
@@ -121,7 +123,7 @@ class PlayerSheetMotion(
             animate(
                 initialValue = from,
                 targetValue = 0f,
-                initialVelocity = -flingVelocity,
+                initialVelocity = initialVelocity,
                 animationSpec = spring(
                     stiffness = SLIDE_STIFFNESS,
                     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -136,36 +138,43 @@ class PlayerSheetMotion(
     }
 
     fun close(onClosed: () -> Unit = {}) {
+        if (closing) return
+        closing = true
         settle?.cancel()
         quietWindow()
         passTouchesThrough(true)
         val initialVel = recentSheetVelocity()
         settle = scope.launch {
-            val travel = fullHeightPx.coerceAtLeast(1f)
-            val from = if (held.isNaN()) 0f else held.coerceIn(0f, travel)
-            animate(
-                initialValue = from,
-                targetValue = travel,
-                initialVelocity = initialVel,
-                animationSpec = spring(
-                    stiffness = SLIDE_STIFFNESS,
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    visibilityThreshold = SLIDE_SETTLED_PX,
-                ),
-            ) { value, _ ->
-                held = value.coerceIn(0f, travel)
+            try {
+                val travel = fullHeightPx.coerceAtLeast(1f)
+                val from = if (held.isNaN()) 0f else held.coerceIn(0f, travel)
+                animate(
+                    initialValue = from,
+                    targetValue = travel,
+                    initialVelocity = initialVel,
+                    animationSpec = spring(
+                        stiffness = SLIDE_STIFFNESS,
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        visibilityThreshold = SLIDE_SETTLED_PX,
+                    ),
+                ) { value, _ ->
+                    held = value.coerceIn(0f, travel)
+                }
+                shown = false
+                setShown(false)
+                held = Float.NaN
+                passTouchesThrough(false)
+                onClosed()
+            } finally {
+                closing = false
             }
-            shown = false
-            setShown(false)
-            held = Float.NaN
-            passTouchesThrough(false)
-            onClosed()
         }
     }
 
     fun drag(deltaPx: Float) {
         if (!shown && deltaPx >= 0f) return
         settle?.cancel()
+        closing = false
         if (!shown) {
             shown = true
             setShown(true)

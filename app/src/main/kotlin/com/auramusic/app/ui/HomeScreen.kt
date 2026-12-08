@@ -8,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,13 +18,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,33 +36,23 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -70,42 +61,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.auramusic.app.R
-import com.auramusic.core.model.AiRecommendationSet
 import com.auramusic.core.model.ConnectedAccountsState
 import com.auramusic.core.model.Playlist
 import com.auramusic.core.model.Track
 import com.auramusic.core.model.UiCustomizationConfig
 import com.auramusic.core.ui.components.AuraArtwork
-import com.auramusic.core.ui.components.TrackRow
-import com.auramusic.core.ui.glass.GlassCardSurface
 import com.auramusic.core.ui.motion.springPressScale
-import com.auramusic.core.ui.reactbits.ShinyText
-import com.auramusic.core.ui.theme.AuraFonts
 import com.auramusic.core.ui.theme.AuraTheme
-import java.util.Calendar
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-
-private enum class CosmicAvatarPreset(val id: String, val label: String, val drawableRes: Int) {
-    SATURN("SATURN", "Saturn", R.drawable.avatar_saturn),
-    NEBULA_STAR("NEBULA_STAR", "Nebula Star", R.drawable.avatar_nebula_star),
-    CRESCENT_MOON("CRESCENT_MOON", "Lunar Moon", R.drawable.avatar_moon),
-    GALAXY("GALAXY", "Spiral Galaxy", R.drawable.avatar_galaxy);
-
-    companion object {
-        fun fromId(id: String): CosmicAvatarPreset =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SATURN
-    }
-}
 
 private enum class MoodCardSpec(
     val title: String,
@@ -128,7 +97,6 @@ private fun swaraGreeting(): Pair<String, String> =
 private fun primaryArtistOf(artist: String): String =
     artist.split(",", "&", "feat.", "ft.", "•").firstOrNull()?.trim().orEmpty().ifBlank { artist }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     homeFeed: List<Playlist>,
@@ -140,7 +108,6 @@ fun HomeScreen(
     artistPhotos: Map<String, String>,
     accountsState: ConnectedAccountsState,
     uiConfig: UiCustomizationConfig,
-    aiRecommendation: AiRecommendationSet?,
     isLoading: Boolean,
     currentTrackId: String?,
     onPlayTracks: (List<Track>, Int) -> Unit,
@@ -149,7 +116,6 @@ fun HomeScreen(
     onRefreshFeed: (String?) -> Unit,
     onLoadMore: () -> Unit,
     onPlaylistClick: (Playlist) -> Unit,
-    onOpenAiHub: () -> Unit,
     onOpenSettings: () -> Unit,
     onUpdateUiConfig: (UiCustomizationConfig) -> Unit,
     onPickAvatarPhoto: () -> Unit,
@@ -159,30 +125,50 @@ fun HomeScreen(
 ) {
     val listState = rememberLazyListState()
     var selectedMood by remember { mutableStateOf<MoodCardSpec?>(null) }
-    var lastIndex by remember { mutableIntStateOf(0) }
-    var lastOffset by remember { mutableIntStateOf(0) }
-    var showAvatarPicker by remember { mutableStateOf(false) }
-    var showDownloadsSheet by remember { mutableStateOf(false) }
     val (greeting, subtitle) = remember { swaraGreeting() }
 
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            val total = listState.layoutInfo.totalItemsCount
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, lastVisible to total)
-        }.collect { (index, offset, scrollWindow) ->
-            val scrollingDown = if (index != lastIndex) index > lastIndex else offset > lastOffset + 12
-            val scrollingUp = if (index != lastIndex) index < lastIndex else offset < lastOffset - 12
-            if (scrollingDown) onScrollDirectionChanged(true)
-            else if (scrollingUp || (index == 0 && offset == 0)) onScrollDirectionChanged(false)
-            lastIndex = index
-            lastOffset = offset
-
-            val (lastVisible, total) = scrollWindow
-            if (total > 2 && lastVisible >= total - 3) {
-                onLoadMore()
+    val scrollDirectionConnection = remember(onScrollDirectionChanged) {
+        var accumulatedDelta = 0f
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy != 0f) {
+                    if ((dy < 0f && accumulatedDelta > 0f) || (dy > 0f && accumulatedDelta < 0f)) {
+                        accumulatedDelta = 0f
+                    }
+                    accumulatedDelta += dy
+                    if (accumulatedDelta < -24f) {
+                        onScrollDirectionChanged(true)
+                        accumulatedDelta = 0f
+                    } else if (accumulatedDelta > 24f) {
+                        onScrollDirectionChanged(false)
+                        accumulatedDelta = 0f
+                    }
+                }
+                return Offset.Zero
             }
         }
+    }
+
+    val isAtTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    LaunchedEffect(isAtTop) {
+        if (isAtTop) onScrollDirectionChanged(false)
+    }
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 2 && lastVisible >= total - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) onLoadMore()
     }
 
     // Build deduplicated sections so songs, albums, and artists do not repeat across Home
@@ -226,6 +212,11 @@ fun HomeScreen(
         homeFeed.filterNot { it.id in used }.distinctBy { it.title.lowercase().trim() }.take(8)
     }
 
+    val recentArtists = remember(recentlyPlayed) {
+        recentlyPlayed.map { primaryArtistOf(it.artist) }.toSet()
+    }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isTabletOrLandscape = maxWidth >= 600.dp
         val horizontalPad = if (isTabletOrLandscape) 28.dp else 20.dp
@@ -240,13 +231,13 @@ fun HomeScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            top = 14.dp,
-            bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
-    ) {
+                .nestedScroll(scrollDirectionConnection),
+            contentPadding = PaddingValues(
+                top = statusTop + 14.dp,
+                bottom = bottomInsetPadding.calculateBottomPadding() + 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
         // 1. Unified Header: Greeting on left + Squircle Downloads & Cosmic/Google Avatar Pill on right
         item(key = "home_header", contentType = "header") {
             NebulaTopHeaderBar(
@@ -278,21 +269,24 @@ fun HomeScreen(
         // 2. Top Picks for You (Tall Artist-First Portrait Cards)
         if (topPickTracks.isNotEmpty()) {
             item(key = "home_top_picks", contentType = "top_picks") {
+                val rowState = rememberLazyListState()
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Top Picks for You",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = AuraTheme.colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp)
+                        modifier = Modifier.padding(horizontal = horizontalPad)
                     )
                     LazyRow(
+                        state = rowState,
                         contentPadding = PaddingValues(horizontal = horizontalPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         itemsIndexed(
                             items = topPickTracks,
-                            key = { _, t -> "top_pick_${t.id}" }
+                            key = { _, t -> "top_pick_${t.id}" },
+                            contentType = { _, _ -> "top_pick" }
                         ) { index, track ->
                             val primaryArtist = primaryArtistOf(track.artist)
                             val artistPhoto = artistPhotos[primaryArtist] ?: track.artworkUrl
@@ -300,7 +294,7 @@ fun HomeScreen(
                                 track = track,
                                 artistName = primaryArtist,
                                 imageUrl = artistPhoto,
-                                isRepeated = recentlyPlayed.any { primaryArtistOf(it.artist) == primaryArtist },
+                                isRepeated = primaryArtist in recentArtists,
                                 cardWidth = topPickWidth,
                                 cardHeight = topPickHeight,
                                 onClick = { onPlayTracks(topPickTracks, index) }
@@ -315,21 +309,24 @@ fun HomeScreen(
         if (recentTracks.isNotEmpty()) {
             item(key = "home_recents", contentType = "recents") {
                 val columns = remember(recentTracks) { recentTracks.chunked(4) }
+                val rowState = rememberLazyListState()
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Recents",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = AuraTheme.colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp)
+                        modifier = Modifier.padding(horizontal = horizontalPad)
                     )
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        state = rowState,
+                        contentPadding = PaddingValues(horizontal = horizontalPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         itemsIndexed(
                             items = columns,
-                            key = { colIdx, col -> "recent_col_${colIdx}_${col.firstOrNull()?.id}" }
+                            key = { _, col -> "recent_col_${col.joinToString("_") { it.id }}" },
+                            contentType = { _, _ -> "song_column" }
                         ) { colIdx, colTracks ->
                             Column(
                                 modifier = Modifier.width(songColumnWidth),
@@ -353,6 +350,7 @@ fun HomeScreen(
         // 4. Find Your Mood (Colorful Cards with Looping Mood-Expression Animations)
         item(key = "home_find_mood", contentType = "moods") {
             val reduceMotion = com.auramusic.core.ui.motion.rememberReduceMotion()
+            val rowState = rememberLazyListState()
             val moodPulseState: androidx.compose.runtime.State<Float>?
             val moodSpinState: androidx.compose.runtime.State<Float>?
             if (reduceMotion) {
@@ -385,13 +383,18 @@ fun HomeScreen(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = AuraTheme.colors.textPrimary,
-                    modifier = Modifier.padding(horizontal = 20.dp)
+                    modifier = Modifier.padding(horizontal = horizontalPad)
                 )
                 LazyRow(
+                    state = rowState,
                     contentPadding = PaddingValues(horizontal = horizontalPad),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(MoodCardSpec.entries, key = { it.name }) { spec ->
+                    items(
+                        items = MoodCardSpec.entries,
+                        key = { it.name },
+                        contentType = { "mood_card" }
+                    ) { spec ->
                         AnimatedMoodCard(
                             spec = spec,
                             selected = selectedMood == spec,
@@ -411,19 +414,25 @@ fun HomeScreen(
         // 5. Albums for You (Square Non-Repetitive Cards)
         if (albumMixPlaylists.isNotEmpty()) {
             item(key = "home_albums_for_you", contentType = "albums") {
+                val rowState = rememberLazyListState()
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Albums for you",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = AuraTheme.colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp)
+                        modifier = Modifier.padding(horizontal = horizontalPad)
                     )
                     LazyRow(
+                        state = rowState,
                         contentPadding = PaddingValues(horizontal = horizontalPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(albumMixPlaylists, key = { "alb_${it.id}" }) { playlist ->
+                        items(
+                            items = albumMixPlaylists,
+                            key = { "alb_${it.id}" },
+                            contentType = { "square_card" }
+                        ) { playlist ->
                             SquareEditorialCard(
                                 title = playlist.title,
                                 subtitle = "Album • ${playlist.tracks.size} tracks",
@@ -441,21 +450,24 @@ fun HomeScreen(
         if (trendingSongColumns.isNotEmpty()) {
             item(key = "home_trending_songs", contentType = "trending") {
                 val flatTrending = remember(trendingSongColumns) { trendingSongColumns.flatten() }
+                val rowState = rememberLazyListState()
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Trending songs for you",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = AuraTheme.colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp)
+                        modifier = Modifier.padding(horizontal = horizontalPad)
                     )
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        state = rowState,
+                        contentPadding = PaddingValues(horizontal = horizontalPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         itemsIndexed(
                             items = trendingSongColumns,
-                            key = { colIdx, col -> "trend_col_${colIdx}_${col.firstOrNull()?.id}" }
+                            key = { _, col -> "trend_col_${col.joinToString("_") { it.id }}" },
+                            contentType = { _, _ -> "song_column" }
                         ) { colIdx, colTracks ->
                             Column(
                                 modifier = Modifier.width(songColumnWidth),
@@ -479,21 +491,24 @@ fun HomeScreen(
         // 7. Live Performances & Music Videos (16:9 Widescreen Cards)
         if (videoHighlightTracks.isNotEmpty()) {
             item(key = "home_live_videos", contentType = "videos") {
+                val rowState = rememberLazyListState()
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Live performances & videos",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = AuraTheme.colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp)
+                        modifier = Modifier.padding(horizontal = horizontalPad)
                     )
                     LazyRow(
+                        state = rowState,
                         contentPadding = PaddingValues(horizontal = horizontalPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         itemsIndexed(
                             items = videoHighlightTracks,
-                            key = { _, t -> "vid_${t.id}" }
+                            key = { _, t -> "vid_${t.id}" },
+                            contentType = { _, _ -> "video_card" }
                         ) { index, track ->
                             WidescreenVideoCard(
                                 track = track,
@@ -509,19 +524,25 @@ fun HomeScreen(
         // 8. From the Community / Mixed for You
         if (communityPlaylists.isNotEmpty()) {
             item(key = "home_community", contentType = "community") {
+                val rowState = rememberLazyListState()
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Mixed for you",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = AuraTheme.colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp)
+                        modifier = Modifier.padding(horizontal = horizontalPad)
                     )
                     LazyRow(
+                        state = rowState,
                         contentPadding = PaddingValues(horizontal = horizontalPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(communityPlaylists, key = { "comm_${it.id}" }) { playlist ->
+                        items(
+                            items = communityPlaylists,
+                            key = { "comm_${it.id}" },
+                            contentType = { "square_card" }
+                        ) { playlist ->
                             SquareEditorialCard(
                                 title = playlist.title,
                                 subtitle = "${playlist.tracks.size} songs",
@@ -552,175 +573,6 @@ fun HomeScreen(
         }
         }
     }
-
-    // Cosmic Avatar Picker Sheet (Planet / Star presets, Gallery Photo, or Settings)
-    if (showAvatarPicker) {
-        ModalBottomSheet(
-            onDismissRequest = { showAvatarPicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = AuraTheme.colors.obsidianElevated,
-            contentColor = AuraTheme.colors.textPrimary
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = "Cosmic Avatar",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = AuraTheme.colors.textPrimary
-                )
-                Text(
-                    text = if (accountsState.youtubeMusicConnected) {
-                        "Google account connected (${accountsState.youtubeMusicAccountName ?: "YouTube Music"}). Pick a planet/star or your own photo."
-                    } else {
-                        "Pick a planet or star emblem, or upload your own photo."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AuraTheme.colors.textSecondary
-                )
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(CosmicAvatarPreset.entries, key = { it.id }) { preset ->
-                        val selected = uiConfig.customAvatarUri == null &&
-                            uiConfig.cosmicAvatarPreset.equals(preset.id, ignoreCase = true)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) AuraTheme.colors.surfaceCardElevated else Color.Transparent)
-                                .clickable {
-                                    onUpdateUiConfig(
-                                        uiConfig.copy(
-                                            cosmicAvatarPreset = preset.id,
-                                            customAvatarUri = null
-                                        )
-                                    )
-                                    showAvatarPicker = false
-                                }
-                                .padding(10.dp)
-                        ) {
-                            CosmicPlanetAvatar(preset = preset, modifier = Modifier.size(52.dp))
-                            Text(
-                                text = preset.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AuraTheme.colors.textPrimary
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    GlassCardSurface(
-                        shape = RoundedCornerShape(14.dp),
-                        tintColor = AuraTheme.colors.accent.copy(alpha = 0.24f),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                showAvatarPicker = false
-                                onPickAvatarPhoto()
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = AuraTheme.colors.textPrimary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Choose Photo", style = MaterialTheme.typography.labelLarge, color = AuraTheme.colors.textPrimary)
-                        }
-                    }
-                    GlassCardSurface(
-                        shape = RoundedCornerShape(14.dp),
-                        tintColor = AuraTheme.colors.surfaceCard,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                showAvatarPicker = false
-                                onOpenSettings()
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Settings, contentDescription = null, tint = AuraTheme.colors.textPrimary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Settings", style = MaterialTheme.typography.labelLarge, color = AuraTheme.colors.textPrimary)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-    }
-
-    // All Downloads Sheet (triggered by top-right download button)
-    if (showDownloadsSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showDownloadsSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = AuraTheme.colors.obsidianElevated,
-            contentColor = AuraTheme.colors.textPrimary
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                ) {
-                    Icon(Icons.Rounded.DownloadDone, contentDescription = null, tint = AuraTheme.colors.accent)
-                    Text(
-                        text = "All Downloads (${downloadedTracks.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = AuraTheme.colors.textPrimary
-                    )
-                }
-                if (downloadedTracks.isEmpty()) {
-                    Text(
-                        text = "No downloaded tracks yet. Tap Download from any track menu.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AuraTheme.colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 20.dp)
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.height(360.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        itemsIndexed(downloadedTracks, key = { _, t -> "dl_${t.id}" }) { index, track ->
-                            TrackRow(
-                                track = track,
-                                isPlaying = track.id == currentTrackId,
-                                onClick = {
-                                    showDownloadsSheet = false
-                                    onPlayTracks(downloadedTracks, index)
-                                },
-                                onToggleLike = { onToggleLike(track) },
-                                onMoreClick = { onTrackMoreClick(track) }
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-    }
 }
 
 @Composable
@@ -733,18 +585,20 @@ private fun TopPickArtistCard(
     cardHeight: Dp = 290.dp,
     onClick: () -> Unit
 ) {
+    val cornerRadius = AuraTheme.customization.cardCornerRadiusDp.dp
+    val scrimBase = AuraTheme.colors.obsidian
     Box(
         modifier = Modifier
             .width(cardWidth)
             .height(cardHeight)
-            .clip(RoundedCornerShape(24.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(cornerRadius))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(cornerRadius))
             .springPressScale(pressedScale = 0.96f, onClick = onClick)
     ) {
         AuraArtwork(
             artworkUrl = imageUrl,
             contentDescription = artistName,
-            cornerRadius = 24.dp,
+            cornerRadius = cornerRadius,
             showSpecularBorder = false,
             modifier = Modifier.fillMaxSize()
         )
@@ -754,8 +608,8 @@ private fun TopPickArtistCard(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.45f to Color(0x28060510),
-                        1.0f to Color(0xE8060510)
+                        0.45f to scrimBase.copy(alpha = 0.16f),
+                        1.0f to scrimBase.copy(alpha = 0.91f)
                     )
                 )
         )
@@ -833,7 +687,7 @@ private fun CompactHomeSongRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onMoreClick, modifier = Modifier.size(30.dp)) {
+        IconButton(onClick = onMoreClick, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = "More",
@@ -853,6 +707,7 @@ private fun AnimatedMoodCard(
     cardWidth: Dp = 168.dp,
     onClick: () -> Unit
 ) {
+    val reusablePath = remember { Path() }
     Box(
         modifier = Modifier
             .width(cardWidth)
@@ -891,12 +746,11 @@ private fun AnimatedMoodCard(
                         val ex = c.x + side * r * 0.36f
                         val ey = c.y - r * 0.14f
                         val hr = r * 0.16f * beat
-                        val heart = Path().apply {
-                            moveTo(ex, ey + hr * 0.7f)
-                            cubicTo(ex - hr * 1.4f, ey - hr * 0.2f, ex - hr * 0.7f, ey - hr * 1.3f, ex, ey - hr * 0.4f)
-                            cubicTo(ex + hr * 0.7f, ey - hr * 1.3f, ex + hr * 1.4f, ey - hr * 0.2f, ex, ey + hr * 0.7f)
-                        }
-                        drawPath(heart, color = ink, style = Stroke(width = 2.2f, cap = StrokeCap.Round))
+                        reusablePath.reset()
+                        reusablePath.moveTo(ex, ey + hr * 0.7f)
+                        reusablePath.cubicTo(ex - hr * 1.4f, ey - hr * 0.2f, ex - hr * 0.7f, ey - hr * 1.3f, ex, ey - hr * 0.4f)
+                        reusablePath.cubicTo(ex + hr * 0.7f, ey - hr * 1.3f, ex + hr * 1.4f, ey - hr * 0.2f, ex, ey + hr * 0.7f)
+                        drawPath(reusablePath, color = ink, style = Stroke(width = 2.2f, cap = StrokeCap.Round))
                     }
                     // Warm smile arc
                     drawArc(
@@ -1028,30 +882,36 @@ private fun AnimatedMoodCard(
                     // Floating "z" line animation
                     val zy = h * 0.18f - pulse * 5f
                     val zx = w * 0.82f
-                    val zPath = Path().apply {
-                        moveTo(zx - 4f, zy)
-                        lineTo(zx + 4f, zy)
-                        lineTo(zx - 4f, zy + 7f)
-                        lineTo(zx + 4f, zy + 7f)
-                    }
-                    drawPath(zPath, color = ink.copy(alpha = 0.5f + 0.5f * pulse), style = Stroke(1.8f, cap = StrokeCap.Round))
+                    reusablePath.reset()
+                    reusablePath.moveTo(zx - 4f, zy)
+                    reusablePath.lineTo(zx + 4f, zy)
+                    reusablePath.lineTo(zx - 4f, zy + 7f)
+                    reusablePath.lineTo(zx + 4f, zy + 7f)
+                    drawPath(reusablePath, color = ink.copy(alpha = 0.5f + 0.5f * pulse), style = Stroke(1.8f, cap = StrokeCap.Round))
                 }
             }
         }
 
-        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(end = 48.dp)
+        ) {
             Text(
                 text = spec.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = spec.subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.8f),
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1149,19 +1009,4 @@ private fun WidescreenVideoCard(
             overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-@Composable
-private fun CosmicPlanetAvatar(
-    preset: CosmicAvatarPreset,
-    modifier: Modifier = Modifier
-) {
-    Image(
-        painter = painterResource(id = preset.drawableRes),
-        contentDescription = preset.label,
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-            .clip(CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-    )
 }

@@ -16,11 +16,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import com.auramusic.core.ui.theme.AuraTheme
 import com.auramusic.core.ui.theme.LocalUiCustomization
@@ -103,6 +105,7 @@ fun ShaderGradientPaisleyBackdrop(
     touchOrigin: Offset = Offset.Zero,
     touchPulse: Float = 0f,
     trailPoints: List<Pair<Offset, Float>> = emptyList(),
+    paused: Boolean = false,
 ) {
     val auraColors = AuraTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -117,7 +120,7 @@ fun ShaderGradientPaisleyBackdrop(
         ) == 0f
     }
 
-    val phaseState = if (reduceMotion) {
+    val phaseState = if (reduceMotion || paused) {
         remember { androidx.compose.runtime.mutableFloatStateOf(0.8f) }
     } else {
         rememberInfiniteTransition(label = "NebulaShaderGradient").animateFloat(
@@ -149,7 +152,6 @@ fun ShaderGradientPaisleyBackdrop(
         modifier = modifier
             .fillMaxSize()
             .background(c1)
-            .graphicsLayer { }
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null && shaderBrush != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -163,18 +165,29 @@ fun ShaderGradientPaisleyBackdrop(
                 drawRect(brush = shaderBrush)
             }
         } else {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val phase = phaseState.value
-                val cx = size.width * (0.5f + 0.16f * cos(phase))
-                val cy = size.height * (0.35f + 0.12f * sin(phase))
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(c3.copy(alpha = 0.55f), c2.copy(alpha = 0.38f), c1),
-                        center = Offset(cx, cy),
-                        radius = size.maxDimension * 0.9f
-                    )
-                )
+            val fallbackColors = remember(c1, c2, c3) {
+                listOf(c3.copy(alpha = 0.55f), c2.copy(alpha = 0.38f), c1)
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val radius = size.maxDimension * 0.9f
+                        val brush = Brush.radialGradient(
+                            colors = fallbackColors,
+                            center = Offset.Zero,
+                            radius = radius
+                        )
+                        onDrawBehind {
+                            val phase = phaseState.value
+                            val cx = size.width * (0.5f + 0.16f * cos(phase))
+                            val cy = size.height * (0.35f + 0.12f * sin(phase))
+                            translate(left = cx, top = cy) {
+                                drawCircle(brush = brush, radius = radius, center = Offset.Zero)
+                            }
+                        }
+                    }
+            )
         }
 
         if (touchPulse > 0.001f || trailPoints.isNotEmpty()) {
