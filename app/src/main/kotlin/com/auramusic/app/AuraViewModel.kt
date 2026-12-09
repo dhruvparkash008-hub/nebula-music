@@ -34,6 +34,7 @@ import com.auramusic.core.network.AddonManager
 import com.auramusic.core.network.AiHubRepository
 import com.auramusic.core.network.ArtistPageData
 import com.auramusic.core.network.CanvasRepository
+import com.auramusic.core.network.CategorizedSearchResult
 import com.auramusic.core.network.CloudMusicRepository
 import com.auramusic.core.network.IntegrationsRepository
 import com.auramusic.core.network.LocalMusicScanner
@@ -210,6 +211,9 @@ class AuraViewModel @Inject constructor(
 
     private val _searchResults = MutableStateFlow<List<Track>>(emptyList())
     val searchResults: StateFlow<List<Track>> = _searchResults.asStateFlow()
+
+    private val _categorizedSearchResults = MutableStateFlow(CategorizedSearchResult())
+    val categorizedSearchResults: StateFlow<CategorizedSearchResult> = _categorizedSearchResults.asStateFlow()
 
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
@@ -398,10 +402,11 @@ class AuraViewModel @Inject constructor(
         autoSearchJob?.cancel()
         if (query.isBlank()) {
             _searchResults.value = emptyList()
+            _categorizedSearchResults.value = CategorizedSearchResult()
             _isSearching.value = false
         } else if (query.trim().length >= 2) {
             autoSearchJob = viewModelScope.launch {
-                delay(350L)
+                delay(250L)
                 executeSearch(query)
             }
         }
@@ -413,7 +418,9 @@ class AuraViewModel @Inject constructor(
         viewModelScope.launch {
             _isSearching.value = true
             val intCfg = integrationsConfig.value
-            val ytResults = runCatching { youTubeMusicClient.searchTracks(trimmed) }.getOrDefault(emptyList())
+            val categorized = runCatching { youTubeMusicClient.searchCategorized(trimmed) }
+                .getOrDefault(CategorizedSearchResult())
+            val ytResults = categorized.tracks
             val navidrome = if (intCfg.navidromeUrl.isNotBlank()) {
                 runCatching { cloudMusicRepository.searchNavidrome(trimmed, intCfg) }.getOrDefault(emptyList())
             } else emptyList()
@@ -428,7 +435,9 @@ class AuraViewModel @Inject constructor(
             val filtered = if (intCfg.hideShorts) {
                 combined.filterNot { it.durationMs in 1L..59_999L }
             } else combined
-            _searchResults.value = youTubeMusicClient.deduplicateTracks(filtered)
+            val dedupedTracks = youTubeMusicClient.deduplicateTracks(filtered)
+            _searchResults.value = dedupedTracks
+            _categorizedSearchResults.value = categorized.copy(tracks = dedupedTracks)
             _isSearching.value = false
         }
     }

@@ -51,7 +51,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.auramusic.core.model.BackgroundStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -233,6 +237,7 @@ private fun AuraRootScreen(
     val playlists by viewModel.savedPlaylists.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val categorizedSearchResults by viewModel.categorizedSearchResults.collectAsStateWithLifecycle()
     val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
     val lyrics by viewModel.currentLyrics.collectAsStateWithLifecycle()
     val shareUrlEvent by viewModel.shareUrlEvent.collectAsStateWithLifecycle()
@@ -247,6 +252,11 @@ private fun AuraRootScreen(
     var trackOptionsTarget by remember { mutableStateOf<Track?>(null) }
     var statsForNerdsTarget by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTarget by remember { mutableStateOf<Track?>(null) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+
+    LaunchedEffect(Unit) {
+        availableUpdate = GitHubUpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+    }
     val artistPhotos by viewModel.artistPhotos.collectAsStateWithLifecycle()
     val spotifyPlaylists by viewModel.spotifyPlaylists.collectAsStateWithLifecycle()
     val selectedPlaylist by viewModel.selectedPlaylist.collectAsStateWithLifecycle()
@@ -431,10 +441,28 @@ private fun AuraRootScreen(
                     if (uiConfig.progressiveTopBlur) Modifier.hazeSource(state = hazeState) else Modifier
                 )
             Box(modifier = backdropCaptureMod) {
-                ShaderGradientPaisleyBackdrop(
-                    useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY,
-                    paused = showNowPlaying || reduceMotion
-                )
+                when (uiConfig.backgroundStyle) {
+                    BackgroundStyle.GALAXY_WALLPAPER -> {
+                        Image(
+                            painter = painterResource(id = R.drawable.nebula_galaxy_wallpaper),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.25f))
+                        )
+                    }
+                    BackgroundStyle.NEBULA_GRADIENT -> {
+                        ShaderGradientPaisleyBackdrop(
+                            useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY,
+                            paused = showNowPlaying || reduceMotion
+                        )
+                    }
+                    BackgroundStyle.STATIC_OBSIDIAN -> Unit
+                }
                 AnimatedContent(
                     targetState = overlayScreen to selectedTab,
                     modifier = Modifier.fillMaxSize(),
@@ -550,6 +578,9 @@ private fun AuraRootScreen(
                         onToggleLike = viewModel::toggleLike,
                         onTrackMoreClick = { trackOptionsTarget = it },
                         bottomInsetPadding = bottomOverlayPadding,
+                        categorizedResults = categorizedSearchResults,
+                        onArtistClick = viewModel::openArtist,
+                        onPlaylistClick = viewModel::openPlaylist,
                         onScrollDirectionChanged = { scrollingDown ->
                             if (uiConfig.collapsibleBottomBar) {
                                 isBottomBarCollapsed = scrollingDown
@@ -969,6 +1000,30 @@ private fun AuraRootScreen(
                 audioInfo = audioInfo,
                 playbackSpeed = playbackSpeed,
                 onDismiss = { statsForNerdsTarget = null }
+            )
+        }
+
+        availableUpdate?.let { update ->
+            AlertDialog(
+                onDismissRequest = { availableUpdate = null },
+                title = { Text("Update Available (v${update.versionName})") },
+                text = {
+                    Text(
+                        text = update.releaseNotes.ifBlank { "A new version of Nebula Music is ready to download." }.take(500),
+                        color = AuraTheme.colors.textSecondary
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            GitHubUpdateChecker.startInAppUpdateDownload(context, update)
+                            availableUpdate = null
+                        }
+                    ) { Text("Update Now") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+                }
             )
         }
         }

@@ -60,6 +60,13 @@ data class ArtistPageData(
     val albums: List<Playlist> = emptyList()
 )
 
+data class CategorizedSearchResult(
+    val artists: List<ArtistPageData> = emptyList(),
+    val tracks: List<Track> = emptyList(),
+    val albums: List<Playlist> = emptyList(),
+    val playlists: List<Playlist> = emptyList()
+)
+
 enum class InnerTubeClient(
     val clientName: String,
     val clientVersion: String,
@@ -170,6 +177,107 @@ class YouTubeMusicClient @Inject constructor(
             ?: return@withContext emptyList()
         extractSearchTracks(generalRoot)
     }
+
+    suspend fun searchCategorized(query: String): CategorizedSearchResult = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@withContext CategorizedSearchResult()
+
+        coroutineScope {
+            val generalDeferred = async {
+                val generalBody = buildContextBody(InnerTubeClient.WEB_REMIX) {
+                    put("query", trimmed)
+                }
+                postInnerTube("search", generalBody, InnerTubeClient.WEB_REMIX)
+            }
+            val songTracksDeferred = async {
+                runCatching { searchTracks(trimmed) }.getOrDefault(emptyList())
+            }
+
+            val generalRoot = generalDeferred.await()
+            val songTracks = songTracksDeferred.await()
+
+            val artists = mutableListOf<ArtistPageData>()
+            val albums = mutableListOf<Playlist>()
+            val playlists = mutableListOf<Playlist>()
+            val responsiveTracks = mutableListOf<Track>()
+
+            if (generalRoot != null) {
+                val items = mutableListOf<JsonObject>()
+                collectObjectsByKey(generalRoot, "musicResponsiveListItemRenderer", items)
+                for (item in items) {
+                    val browseId = item["navigationEndpoint"]?.jsonObject
+                        ?.get("browseEndpoint")?.jsonObject
+                        ?.get("browseId")?.jsonPrimitive?.contentOrNull
+
+                    when {
+                        browseId?.startsWith("UC") == true -> {
+                            val name = extractFlexColumnText(item, 0)
+                            if (name.isNotBlank()) {
+                                artists.add(
+                                    ArtistPageData(
+                                        name = name,
+                                        browseId = browseId,
+                                        imageUrl = extractThumbnailUrl(item["thumbnail"])
+                                    )
+                                )
+                            }
+                        }
+                        browseId?.startsWith("MPRE") == true || browseId?.startsWith("OLAK") == true -> {
+                            val title = extractFlexColumnText(item, 0)
+                            if (title.isNotBlank()) {
+                                albums.add(
+                                    Playlist(
+                                        id = browseId,
+                                        title = title,
+                                        description = extractFlexColumnText(item, 1),
+                                        artworkUrl = extractThumbnailUrl(item["thumbnail"]),
+                                        source = AudioSourceType.YOUTUBE_MUSIC
+                                    )
+                                )
+                            }
+                        }
+                        browseId?.startsWith("VL") == true ||
+                            browseId?.startsWith("PL") == true ||
+                            browseId?.startsWith("RDCLAK") == true -> {
+                            val title = extractFlexColumnText(item, 0)
+                            if (title.isNotBlank()) {
+                                playlists.add(
+                                    Playlist(
+                                        id = browseId,
+                                        title = title,
+                                        description = extractFlexColumnText(item, 1),
+                                        artworkUrl = extractThumbnailUrl(item["thumbnail"]),
+                                        source = AudioSourceType.YOUTUBE_MUSIC
+                                    )
+                                )
+                            }
+                        }
+                        else -> {
+                            parseResponsiveTrack(item)?.let { responsiveTracks.add(it) }
+                        }
+                    }
+                }
+            }
+
+            val combinedTracks = deduplicateTracks(
+                (responsiveTracks + songTracks).distinctBy { it.videoId ?: it.id }
+            )
+
+            CategorizedSearchResult(
+                artists = artists.distinctBy { it.browseId ?: it.name },
+                tracks = combinedTracks,
+                albums = albums.distinctBy { it.id },
+                playlists = playlists.distinctBy { it.id }
+            )
+        }
+    }
+
+    private fun extractFlexColumnText(item: JsonObject, index: Int): String =
+        item["flexColumns"]?.jsonArray
+            ?.getOrNull(index)?.jsonObject
+            ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
+            ?.get("text")?.let { extractRunsText(it) }
+            .orEmpty()
 
     private fun extractSearchTracks(root: JsonObject): List<Track> {
         val items = mutableListOf<JsonObject>()

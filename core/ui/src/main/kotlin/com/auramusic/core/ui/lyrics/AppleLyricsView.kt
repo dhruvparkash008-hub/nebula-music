@@ -89,7 +89,8 @@ fun AppleLyricsView(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 72.dp)
+    contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 72.dp),
+    onInteraction: () -> Unit = {}
 ) {
     if (lyrics == null || lyrics.lines.isEmpty()) {
         Box(
@@ -116,6 +117,7 @@ fun AppleLyricsView(
     var isUserScrolling by remember { mutableStateOf(false) }
 
     val currentPositionState = rememberUpdatedState(currentPositionMs)
+    val currentOnInteraction = rememberUpdatedState(onInteraction)
     val activeIndex by remember(lyrics.lines, lyrics.isSynced) {
         derivedStateOf {
             if (!lyrics.isSynced) return@derivedStateOf -1
@@ -126,8 +128,11 @@ fun AppleLyricsView(
     val nestedScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && lyrics.isSynced) {
-                    isUserScrolling = true
+                if (source == NestedScrollSource.UserInput) {
+                    currentOnInteraction.value()
+                    if (lyrics.isSynced) {
+                        isUserScrolling = true
+                    }
                 }
                 return Offset.Zero
             }
@@ -194,6 +199,7 @@ fun AppleLyricsView(
                     fontSizeSp = customization.lyricsFontSizeSp,
                     textColor = auraColors.textPrimary,
                     onClick = {
+                        onInteraction()
                         if (lyrics.isSynced) {
                             if (customization.hapticFeedbackEnabled) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -223,6 +229,7 @@ fun AppleLyricsView(
                 blurRadius = customization.glassBlurDp.coerceAtMost(24f).dp,
                 modifier = Modifier
                     .clickable {
+                        onInteraction()
                         if (customization.hapticFeedbackEnabled) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
@@ -360,77 +367,59 @@ private fun LyricLineItem(
             }
         }
     } else if (isActive && !line.isInstrumental) {
-        val progress = remember(line, isWordSynced, currentPositionMs) {
+        val sweepCharPos = remember(line, displayContent, isWordSynced, currentPositionMs) {
             if (isWordSynced && line.words.isNotEmpty()) {
-                val totalChars = (line.words.sumOf { it.text.length } + (line.words.size - 1)).coerceAtLeast(1)
-                var sweptChars = 0f
-                for (idx in line.words.indices) {
-                    val word = line.words[idx]
-                    val wordLen = word.text.length.toFloat()
+                var searchOffset = 0
+                var posChars = 0f
+                for (word in line.words) {
+                    val foundIdx = displayContent.indexOf(word.text, searchOffset)
+                    val wordStart = if (foundIdx >= 0) foundIdx else searchOffset
+                    val wordEnd = (wordStart + word.text.length).coerceAtMost(displayContent.length)
+                    searchOffset = wordEnd
                     when {
                         currentPositionMs >= word.endTimeMs -> {
-                            sweptChars += wordLen + if (idx < line.words.lastIndex) 1f else 0f
+                            posChars = wordEnd.toFloat()
                         }
                         currentPositionMs > word.startTimeMs -> {
-                            val wordDur = (word.endTimeMs - word.startTimeMs).coerceAtLeast(1L)
-                            val frac = ((currentPositionMs - word.startTimeMs).toFloat() / wordDur).coerceIn(0f, 1f)
-                            sweptChars += wordLen * frac
+                            val dur = (word.endTimeMs - word.startTimeMs).coerceAtLeast(1L)
+                            val frac = ((currentPositionMs - word.startTimeMs).toFloat() / dur).coerceIn(0f, 1f)
+                            posChars = wordStart + (wordEnd - wordStart) * frac
                             break
                         }
                         else -> break
                     }
                 }
-                (sweptChars / totalChars).coerceIn(0f, 1f)
+                posChars
             } else {
-                val duration = if (line.endTimeMs > line.startTimeMs) {
+                val dur = if (line.endTimeMs > line.startTimeMs) {
                     line.endTimeMs - line.startTimeMs
                 } else {
                     3000L
                 }
-                ((currentPositionMs - line.startTimeMs).toFloat() / duration).coerceIn(0f, 1f)
+                ((currentPositionMs - line.startTimeMs).toFloat() / dur).coerceIn(0f, 1f) * displayContent.length
             }
         }
 
-        val sweepBrush = remember(progress, textColor) {
-            val feather = 0.14f
-            val sweep = progress * (1f + feather)
-            val alpha0 = 0.42f + 0.58f * (sweep / feather).coerceIn(0f, 1f)
-            val alpha1 = 0.42f + 0.58f * ((sweep - 1f) / feather).coerceIn(0f, 1f)
-            val s0 = (sweep - feather).coerceIn(0f, 1f)
-            val sMid = (sweep - feather * 0.5f).coerceIn(s0, 1f)
-            val sEnd = sweep.coerceIn(sMid, 1f)
-
-            when {
-                progress <= 0.001f -> Brush.horizontalGradient(
-                    0f to textColor.copy(alpha = 0.42f),
-                    1f to textColor.copy(alpha = 0.42f)
-                )
-                progress >= 0.999f -> Brush.horizontalGradient(
-                    0f to textColor,
-                    1f to textColor
-                )
-                s0 > 0.001f -> Brush.horizontalGradient(
-                    0f to textColor,
-                    s0 to textColor,
-                    sMid to textColor.copy(alpha = 0.78f),
-                    sEnd to textColor.copy(alpha = 0.42f),
-                    1f to textColor.copy(alpha = alpha1)
-                )
-                else -> {
-                    val midAlpha = 0.42f + 0.58f * ((sweep - sMid) / feather).coerceIn(0f, 1f)
-                    Brush.horizontalGradient(
-                        0f to textColor.copy(alpha = alpha0),
-                        sMid to textColor.copy(alpha = midAlpha),
-                        sEnd to textColor.copy(alpha = 0.42f),
-                        1f to textColor.copy(alpha = alpha1)
-                    )
+        val annotated = remember(displayContent, sweepCharPos, textColor) {
+            buildAnnotatedString {
+                for (i in displayContent.indices) {
+                    val t = ((sweepCharPos - i).coerceIn(-1.5f, 1.5f) + 1.5f) / 3f
+                    val charAlpha = 0.38f + 0.62f * t
+                    withStyle(
+                        SpanStyle(
+                            color = textColor.copy(alpha = charAlpha),
+                            fontWeight = FontWeight.Bold
+                        )
+                    ) {
+                        append(displayContent[i])
+                    }
                 }
             }
         }
 
         Text(
-            text = displayContent,
-            style = baseTextStyle.copy(brush = sweepBrush),
+            text = annotated,
+            style = baseTextStyle,
             modifier = lineModifier
         )
     } else {

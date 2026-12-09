@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
@@ -104,6 +105,7 @@ import com.auramusic.core.model.ArtworkStyle
 import com.auramusic.core.model.AudioQuality
 import com.auramusic.core.model.AuraFontPreset
 import com.auramusic.core.model.AuraThemePreset
+import com.auramusic.core.model.BackgroundStyle
 import com.auramusic.core.model.ConnectedAccountsState
 import com.auramusic.core.model.IntegrationsConfig
 import com.auramusic.core.model.MusicAddon
@@ -160,6 +162,7 @@ private enum class SettingsChoiceKind(val title: String) {
     OUTPUT_MODE("Output Mode"),
     APP_TYPOGRAPHY("App Typography"),
     THEME_PRESET("Theme"),
+    APP_BACKGROUND("App Background"),
     APP_LANGUAGE("App Language"),
 }
 
@@ -458,6 +461,13 @@ fun SettingsScreen(
                         subtitle = preset.subtitle,
                         selected = uiConfig.themePreset == preset,
                         onSelect = { onUpdateUiConfig { it.copy(themePreset = preset) } },
+                    )
+                }
+                SettingsChoiceKind.APP_BACKGROUND -> BackgroundStyle.entries.map { style ->
+                    ChoiceOption(
+                        title = style.displayName,
+                        selected = uiConfig.backgroundStyle == style,
+                        onSelect = { onUpdateUiConfig { it.copy(backgroundStyle = style) } },
                     )
                 }
                 SettingsChoiceKind.APP_LANGUAGE -> listOf(
@@ -982,6 +992,14 @@ fun SettingsScreen(
                             onClick = { activeChoice = SettingsChoiceKind.THEME_PRESET },
                         )
                     }
+                    row("app background", "background", "wallpaper", "galaxy", "nebula", "obsidian") {
+                        SettingsRow(
+                            icon = Icons.Rounded.Wallpaper,
+                            title = "App Background",
+                            value = uiConfig.backgroundStyle.displayName,
+                            onClick = { activeChoice = SettingsChoiceKind.APP_BACKGROUND },
+                        )
+                    }
                     row("app font", "typeface", "typography") {
                         SettingsRow(
                             icon = Icons.Rounded.Draw,
@@ -1124,20 +1142,6 @@ fun SettingsScreen(
                             value = uiConfig.cardCornerRadiusDp,
                             valueRange = 8f..28f,
                             onValueChange = { v -> onUpdateUiConfig { it.copy(cardCornerRadiusDp = v) } },
-                        )
-                    }
-                    row("dot-matrix reveal", "dot matrix", "transition", "reveal") {
-                        SettingsRow(
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = "Dot-Matrix Reveal",
-                            subtitle = "Shimmering dot-matrix dissolve on screen & track changes",
-                            trailing = {
-                                IosSwitch(
-                                    checked = uiConfig.dotMatrixRevealEnabled,
-                                    onCheckedChange = { v -> onUpdateUiConfig { it.copy(dotMatrixRevealEnabled = v) } },
-                                )
-                            },
-                            onClick = { onUpdateUiConfig { it.copy(dotMatrixRevealEnabled = !it.dotMatrixRevealEnabled) } },
                         )
                     }
                     row("animation speed", "motion", "multiplier", "tempo") {

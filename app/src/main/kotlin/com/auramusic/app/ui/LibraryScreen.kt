@@ -188,8 +188,8 @@ fun LibraryScreen(
 
     val combinedPlaylists = remember(selectedChip, inAppSource, playlists, prebuiltPlaylists, spotifyPlaylists, allSongs) {
         val base = if (inAppSource) {
-            val merged = (playlists + prebuiltPlaylists).distinctBy { it.id }
             if (selectedChip == LibraryFilterChip.ALBUMS) {
+                val merged = (playlists + prebuiltPlaylists).distinctBy { it.id }
                 val albumPlaylists = merged.filter { it.id.startsWith("MPRE") || it.id.startsWith("OLAK") }
                 val songAlbums = allSongs
                     .filter { it.album.isNotBlank() }
@@ -204,7 +204,7 @@ fun LibraryScreen(
                     }
                 (albumPlaylists + songAlbums).distinctBy { it.id }
             } else {
-                merged
+                playlists.distinctBy { it.id }
             }
         } else {
             val sp = spotifyPlaylists.distinctBy { it.id }
@@ -809,8 +809,13 @@ private fun LibraryPlaylistGridCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        val count = playlist.tracks.size.coerceAtLeast(playlist.trackCount)
         Text(
-            text = "${playlist.tracks.size.coerceAtLeast(playlist.trackCount)} songs",
+            text = if (count <= 0 && playlist.tracks.isEmpty()) {
+                playlist.description.ifBlank { "Playlist" }
+            } else {
+                "$count songs"
+            },
             style = MaterialTheme.typography.bodySmall,
             fontSize = 12.sp,
             color = AuraTheme.colors.textSecondary,

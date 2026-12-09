@@ -433,9 +433,14 @@ fun HomeScreen(
                             key = { idx, playlist -> "alb_${idx}_${playlist.id}" },
                             contentType = { _, _ -> "square_card" }
                         ) { _, playlist ->
+                            val count = if (playlist.tracks.isNotEmpty()) playlist.tracks.size else playlist.trackCount
                             SquareEditorialCard(
                                 title = playlist.title,
-                                subtitle = "Album • ${playlist.tracks.size} tracks",
+                                subtitle = if (count <= 0 && playlist.tracks.isEmpty()) {
+                                    playlist.description.ifBlank { "Album" }
+                                } else {
+                                    "Album • $count tracks"
+                                },
                                 artworkUrl = playlist.artworkUrl ?: playlist.tracks.firstOrNull()?.artworkUrl,
                                 cardWidth = squareCardWidth,
                                 onClick = { onPlaylistClick(playlist) }
@@ -543,9 +548,14 @@ fun HomeScreen(
                             key = { idx, playlist -> "comm_${idx}_${playlist.id}" },
                             contentType = { _, _ -> "square_card" }
                         ) { _, playlist ->
+                            val count = if (playlist.tracks.isNotEmpty()) playlist.tracks.size else playlist.trackCount
                             SquareEditorialCard(
                                 title = playlist.title,
-                                subtitle = "${playlist.tracks.size} songs",
+                                subtitle = if (count <= 0 && playlist.tracks.isEmpty()) {
+                                    playlist.description.ifBlank { "Playlist" }
+                                } else {
+                                    "$count songs"
+                                },
                                 artworkUrl = playlist.artworkUrl ?: playlist.tracks.firstOrNull()?.artworkUrl,
                                 cardWidth = squareCardWidth,
                                 onClick = { onPlaylistClick(playlist) }

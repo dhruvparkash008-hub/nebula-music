@@ -20,10 +20,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -101,6 +103,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -164,6 +167,7 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -217,6 +221,16 @@ fun NowPlayingSheet(
     val context = LocalContext.current
     BackHandler { onDismiss() }
     var panelMode by remember { mutableStateOf(PlayerPanelMode.ARTWORK) }
+    var lyricsFullscreen by remember(panelMode) { mutableStateOf(false) }
+    var lyricsTouchTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(panelMode, lyricsTouchTick) {
+        if (panelMode == PlayerPanelMode.LYRICS && !lyricsFullscreen) {
+            delay(6000L)
+            if (panelMode == PlayerPanelMode.LYRICS) {
+                lyricsFullscreen = true
+            }
+        }
+    }
     var showPlayerOptionsMenu by remember { mutableStateOf(false) }
     var showAudioOutputSheet by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
@@ -647,6 +661,10 @@ fun NowPlayingSheet(
                                         onMoveQueueItem(from, to)
                                     },
                                     onQueueTrackMoreClick = onQueueTrackMoreClick,
+                                    onLyricsInteraction = {
+                                        lyricsFullscreen = false
+                                        lyricsTouchTick++
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
@@ -807,6 +825,10 @@ fun NowPlayingSheet(
                                         onMoveQueueItem(from, to)
                                     },
                                     onQueueTrackMoreClick = onQueueTrackMoreClick,
+                                    onLyricsInteraction = {
+                                        lyricsFullscreen = false
+                                        lyricsTouchTick++
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
@@ -815,24 +837,11 @@ fun NowPlayingSheet(
                         }
                     }
 
-                    if (panelMode == PlayerPanelMode.LYRICS) {
-                        NowPlayingLyricsBottomBar(
-                            isPlaying = isPlaying,
-                            usePlayerGlass = usePlayerGlass,
-                            onTogglePlayPause = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onTogglePlayPause()
-                            },
-                            onToggleLyricsPanel = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                panelMode = PlayerPanelMode.ARTWORK
-                            },
-                            onToggleQueuePanel = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                panelMode = PlayerPanelMode.QUEUE
-                            }
-                        )
-                    } else {
+                    AnimatedVisibility(
+                        visible = panelMode != PlayerPanelMode.LYRICS || !lyricsFullscreen,
+                        enter = fadeIn(tween(260)) + expandVertically(tween(260)),
+                        exit = fadeOut(tween(220)) + shrinkVertically(tween(220))
+                    ) {
                         NowPlayingControlsColumn(
                             track = track,
                             panelMode = panelMode,
@@ -885,6 +894,28 @@ fun NowPlayingSheet(
                                 panelMode = if (panelMode == PlayerPanelMode.QUEUE) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
                             },
                             onArtistClick = onArtistClick
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = panelMode == PlayerPanelMode.LYRICS && lyricsFullscreen,
+                        enter = fadeIn(tween(260)) + expandVertically(tween(260)),
+                        exit = fadeOut(tween(220)) + shrinkVertically(tween(220))
+                    ) {
+                        NowPlayingLyricsBottomBar(
+                            isPlaying = isPlaying,
+                            usePlayerGlass = usePlayerGlass,
+                            onTogglePlayPause = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePlayPause()
+                            },
+                            onToggleLyricsPanel = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                panelMode = PlayerPanelMode.ARTWORK
+                            },
+                            onToggleQueuePanel = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                panelMode = PlayerPanelMode.QUEUE
+                            }
                         )
                     }
                 }
@@ -1231,6 +1262,7 @@ private fun NowPlayingPanelHost(
     onPlayQueueTrack: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onQueueTrackMoreClick: (Track) -> Unit = {},
+    onLyricsInteraction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier) {
@@ -1256,6 +1288,7 @@ private fun NowPlayingPanelHost(
                             positionMsFlow = positionMsFlow,
                             onSeekTo = onSeekTo,
                             hazeState = hazeState,
+                            onInteraction = onLyricsInteraction,
                             modifier = Modifier.fillMaxSize()
                         )
                         Row(
@@ -1765,6 +1798,7 @@ private fun NowPlayingLyricsHost(
     positionMsFlow: StateFlow<Long>,
     onSeekTo: (Long) -> Unit,
     hazeState: HazeState,
+    onInteraction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
@@ -1773,6 +1807,7 @@ private fun NowPlayingLyricsHost(
         currentPositionMs = positionMs,
         onSeekTo = onSeekTo,
         hazeState = hazeState,
+        onInteraction = onInteraction,
         modifier = modifier
     )
 }
@@ -1841,7 +1876,7 @@ private fun NowPlayingScrubberSection(
         )
     }
     AnimatedVisibility(
-        visible = isAutomixing || smartFadeEnabled,
+        visible = isAutomixing,
         enter = fadeIn(tween(220)),
         exit = fadeOut(tween(180))
     ) {
@@ -1852,37 +1887,21 @@ private fun NowPlayingScrubberSection(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (isAutomixing) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(AuraTheme.colors.accent)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Mixing • ${automixPhaseLabel ?: "Beat-matched"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else if (smartFadeEnabled) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "Automix",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(AuraTheme.colors.accent)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Mixing • ${automixPhaseLabel ?: "Beat-matched"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.85f),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

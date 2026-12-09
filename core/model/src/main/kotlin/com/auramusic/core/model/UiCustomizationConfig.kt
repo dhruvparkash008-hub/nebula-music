@@ -42,6 +42,12 @@ enum class AuraFontPreset(val displayName: String) {
     ROUNDED_CLEAN("Space Grotesk")
 }
 
+enum class BackgroundStyle(val displayName: String) {
+    GALAXY_WALLPAPER("Galaxy Wallpaper"),
+    NEBULA_GRADIENT("Nebula Gradient"),
+    STATIC_OBSIDIAN("Static Obsidian")
+}
+
 @Serializable
 data class UiCustomizationConfig(
     val themePreset: AuraThemePreset = AuraThemePreset.APPLE_DARK,
@@ -53,6 +59,7 @@ data class UiCustomizationConfig(
     val cardCornerRadiusDp: Float = 18f,
     val meshAnimationSpeed: Float = 1.0f,
     val artworkStyle: ArtworkStyle = ArtworkStyle.ROUNDED_CARD,
+    val backgroundStyle: BackgroundStyle = BackgroundStyle.GALAXY_WALLPAPER,
     val lyricsFontSizeSp: Float = 26f,
     val lyricsBlurEnabled: Boolean = true,
     val lyricsWordSyncEnabled: Boolean = true,
@@ -62,6 +69,6 @@ data class UiCustomizationConfig(
     val progressiveTopBlur: Boolean = true,
     val cosmicAvatarPreset: String = "SATURN",
     val customAvatarUri: String? = null,
-    val dotMatrixRevealEnabled: Boolean = true,
+    val dotMatrixRevealEnabled: Boolean = false,
     val animationSpeedMultiplier: Float = 1.0f
 )
