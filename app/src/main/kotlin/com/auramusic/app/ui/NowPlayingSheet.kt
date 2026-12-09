@@ -211,6 +211,7 @@ fun NowPlayingSheet(
     onSleepTimerSelect: (SleepTimerOption) -> Unit = {},
     onTranslateLyrics: () -> Unit = {},
     onShowStatsForNerds: () -> Unit = {},
+    onArtistClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -320,7 +321,7 @@ fun NowPlayingSheet(
     val topScrimStops = remember {
         Array(8) { i ->
             val t = i / 7f
-            val alpha = 0.56f * (1f - t) * (1f - t)
+            val alpha = 0.42f * (1f - t) * (1f - t)
             t to Color.Black.copy(alpha = alpha)
         }
     }
@@ -577,7 +578,7 @@ fun NowPlayingSheet(
                         horizontalArrangement = Arrangement.spacedBy(28.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left Column: Artwork + Best Part
+                        // Left Column: Artwork
                         Column(
                             modifier = Modifier
                                 .weight(0.46f)
@@ -619,13 +620,6 @@ fun NowPlayingSheet(
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            NowPlayingBestPartPill(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSeekTo((durationMs * 0.35f).toLong())
-                                }
-                            )
                         }
 
                         // Right Column: Lyrics/Queue (when active) + Controls
@@ -709,7 +703,8 @@ fun NowPlayingSheet(
                                 onToggleQueuePanel = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     panelMode = if (panelMode == PlayerPanelMode.QUEUE) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
-                                }
+                                },
+                                onArtistClick = onArtistClick
                             )
                         }
                     }
@@ -727,22 +722,10 @@ fun NowPlayingSheet(
                         label = "PortraitPanelTransition"
                     ) { isArtwork ->
                         if (isArtwork) {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom
-                            ) {
-                                NowPlayingBestPartPill(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSeekTo((durationMs * 0.35f).toLong())
-                                    }
-                                )
-                                Spacer(Modifier.height(14.dp))
-                            }
+                            Spacer(Modifier.fillMaxSize())
                         } else {
                             Column(modifier = Modifier.fillMaxSize()) {
-                                // Collapsed mini header for Lyrics & Queue (BitChord 54dp thumb + header dismiss drag)
+                                // Collapsed mini header for Lyrics & Queue (48dp thumb + header dismiss drag)
                                 Spacer(Modifier.height(12.dp))
                                 Row(
                                     modifier = Modifier
@@ -754,7 +737,7 @@ fun NowPlayingSheet(
                                         artworkUrl = track.artworkUrl,
                                         contentDescription = track.title,
                                         cornerRadius = 8.dp,
-                                        modifier = Modifier.size(54.dp)
+                                        modifier = Modifier.size(48.dp)
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(
@@ -780,19 +763,30 @@ fun NowPlayingSheet(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color.White.copy(alpha = 0.72f),
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.clickable { onArtistClick(track.artist) }
                                         )
                                     }
                                     Spacer(Modifier.width(8.dp))
-                                    GlassDiscPair(
-                                        isLiked = track.isLiked,
-                                        usePlayerGlass = usePlayerGlass,
-                                        onToggleLike = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onToggleLike()
-                                        },
-                                        onShowOptions = { showPlayerOptionsMenu = true }
-                                    )
+                                    if (panelMode == PlayerPanelMode.LYRICS) {
+                                        GlassDiscButton(
+                                            icon = Icons.Rounded.Share,
+                                            tint = Color.White,
+                                            contentDescription = "Share",
+                                            usePlayerGlass = usePlayerGlass,
+                                            onClick = { onShareTrack(track) }
+                                        )
+                                    } else {
+                                        GlassDiscPair(
+                                            isLiked = track.isLiked,
+                                            usePlayerGlass = usePlayerGlass,
+                                            onToggleLike = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onToggleLike()
+                                            },
+                                            onShowOptions = { showPlayerOptionsMenu = true }
+                                        )
+                                    }
                                 }
 
                                 Spacer(Modifier.height(12.dp))
@@ -821,58 +815,78 @@ fun NowPlayingSheet(
                         }
                     }
 
-                    NowPlayingControlsColumn(
-                        track = track,
-                        panelMode = panelMode,
-                        isPlaying = isPlaying,
-                        usePlayerGlass = usePlayerGlass,
-                        positionMsFlow = positionMsFlow,
-                        durationMs = durationMs,
-                        audioInfo = audioInfo,
-                        lyrics = lyrics,
-                        isUpgradingQuality = isUpgradingQuality,
-                        isAutomixing = isAutomixing,
-                        automixPhaseLabel = automixPhaseLabel,
-                        smartFadeEnabled = smartFadeEnabled,
-                        showNerdStats = showNerdStats,
-                        hideVolumeBar = hideVolumeBar,
-                        volumeLevel = volumeLevel,
-                        maxVolume = maxVolume,
-                        audioManager = audioManager,
-                        onVolumeChange = { level -> volumeLevel = level },
-                        onToggleLike = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleLike()
-                        },
-                        onShowOptions = { showPlayerOptionsMenu = true },
-                        onOpenLyrics = { panelMode = PlayerPanelMode.LYRICS },
-                        onShowStatsForNerds = onShowStatsForNerds,
-                        onSeekTo = onSeekTo,
-                        onSkipPrevious = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipPrevious()
-                        },
-                        onTogglePlayPause = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onTogglePlayPause()
-                        },
-                        onSkipNext = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipNext()
-                        },
-                        onToggleLyricsPanel = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            panelMode = if (panelMode == PlayerPanelMode.LYRICS) PlayerPanelMode.ARTWORK else PlayerPanelMode.LYRICS
-                        },
-                        onShowAudioOutput = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showAudioOutputSheet = true
-                        },
-                        onToggleQueuePanel = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            panelMode = if (panelMode == PlayerPanelMode.QUEUE) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
-                        }
-                    )
+                    if (panelMode == PlayerPanelMode.LYRICS) {
+                        NowPlayingLyricsBottomBar(
+                            isPlaying = isPlaying,
+                            usePlayerGlass = usePlayerGlass,
+                            onTogglePlayPause = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePlayPause()
+                            },
+                            onToggleLyricsPanel = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                panelMode = PlayerPanelMode.ARTWORK
+                            },
+                            onToggleQueuePanel = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                panelMode = PlayerPanelMode.QUEUE
+                            }
+                        )
+                    } else {
+                        NowPlayingControlsColumn(
+                            track = track,
+                            panelMode = panelMode,
+                            isPlaying = isPlaying,
+                            usePlayerGlass = usePlayerGlass,
+                            positionMsFlow = positionMsFlow,
+                            durationMs = durationMs,
+                            audioInfo = audioInfo,
+                            lyrics = lyrics,
+                            isUpgradingQuality = isUpgradingQuality,
+                            isAutomixing = isAutomixing,
+                            automixPhaseLabel = automixPhaseLabel,
+                            smartFadeEnabled = smartFadeEnabled,
+                            showNerdStats = showNerdStats,
+                            hideVolumeBar = hideVolumeBar,
+                            volumeLevel = volumeLevel,
+                            maxVolume = maxVolume,
+                            audioManager = audioManager,
+                            onVolumeChange = { level -> volumeLevel = level },
+                            onToggleLike = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleLike()
+                            },
+                            onShowOptions = { showPlayerOptionsMenu = true },
+                            onOpenLyrics = { panelMode = PlayerPanelMode.LYRICS },
+                            onShowStatsForNerds = onShowStatsForNerds,
+                            onSeekTo = onSeekTo,
+                            onSkipPrevious = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSkipPrevious()
+                            },
+                            onTogglePlayPause = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePlayPause()
+                            },
+                            onSkipNext = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSkipNext()
+                            },
+                            onToggleLyricsPanel = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                panelMode = if (panelMode == PlayerPanelMode.LYRICS) PlayerPanelMode.ARTWORK else PlayerPanelMode.LYRICS
+                            },
+                            onShowAudioOutput = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showAudioOutputSheet = true
+                            },
+                            onToggleQueuePanel = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                panelMode = if (panelMode == PlayerPanelMode.QUEUE) PlayerPanelMode.ARTWORK else PlayerPanelMode.QUEUE
+                            },
+                            onArtistClick = onArtistClick
+                        )
+                    }
                 }
             }
         }
@@ -1140,30 +1154,64 @@ fun NowPlayingSheet(
 }
 
 @Composable
-private fun NowPlayingBestPartPill(onClick: () -> Unit) {
-    Box(
+private fun NowPlayingLyricsBottomBar(
+    isPlaying: Boolean,
+    usePlayerGlass: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onToggleLyricsPanel: () -> Unit,
+    onToggleQueuePanel: () -> Unit
+) {
+    Row(
         modifier = Modifier
+            .padding(vertical = 10.dp)
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.16f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-            .springPressScale(pressedScale = 0.93f, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(Color.White.copy(alpha = if (usePlayerGlass) 0.16f else 0.12f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(50))
+            .padding(horizontal = 18.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.White)
+                .springPressScale(pressedScale = 0.88f, onClick = onToggleLyricsPanel),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(14.dp)
+                imageVector = Icons.Rounded.Lyrics,
+                contentDescription = "Lyrics",
+                tint = Color(0xFF1A0E24),
+                modifier = Modifier.size(22.dp)
             )
-            Text(
-                text = "Best Part",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold
+        }
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .springPressScale(pressedScale = 0.86f, onClick = onTogglePlayPause),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (isPlaying) "Pause" else "Play",
+                tint = Color.White,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .springPressScale(pressedScale = 0.88f, onClick = onToggleQueuePanel),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                contentDescription = "Queue",
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(22.dp)
             )
         }
     }
@@ -1330,7 +1378,8 @@ private fun NowPlayingControlsColumn(
     onSkipNext: () -> Unit,
     onToggleLyricsPanel: () -> Unit,
     onShowAudioOutput: () -> Unit,
-    onToggleQueuePanel: () -> Unit
+    onToggleQueuePanel: () -> Unit,
+    onArtistClick: (String) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1360,7 +1409,8 @@ private fun NowPlayingControlsColumn(
                         ),
                         color = Color.White.copy(alpha = 0.60f),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { onArtistClick(track.artist) }
                     )
                 }
                 Spacer(Modifier.width(12.dp))

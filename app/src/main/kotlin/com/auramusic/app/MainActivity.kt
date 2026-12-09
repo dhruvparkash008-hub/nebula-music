@@ -61,6 +61,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.auramusic.app.ui.ArtistDetailScreen
 import com.auramusic.app.ui.PlaylistDetailScreen
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.drawBehind
@@ -250,6 +251,8 @@ private fun AuraRootScreen(
     val spotifyPlaylists by viewModel.spotifyPlaylists.collectAsStateWithLifecycle()
     val selectedPlaylist by viewModel.selectedPlaylist.collectAsStateWithLifecycle()
     val isLoadingPlaylist by viewModel.isLoadingPlaylist.collectAsStateWithLifecycle()
+    val selectedArtist by viewModel.selectedArtist.collectAsStateWithLifecycle()
+    val isLoadingArtist by viewModel.isLoadingArtist.collectAsStateWithLifecycle()
     val isAutomixing by viewModel.isAutomixing.collectAsStateWithLifecycle()
     val automixPhaseLabel by viewModel.automixPhaseLabel.collectAsStateWithLifecycle()
     val smartFadeEnabled by AuraSettingsDataStore.smartFade(context).collectAsStateWithLifecycle(initialValue = false)
@@ -282,6 +285,7 @@ private fun AuraRootScreen(
             trackOptionsTarget != null ||
             showNowPlaying ||
             selectedPlaylist != null ||
+            selectedArtist != null ||
             overlayScreen != OverlayScreen.NONE ||
             selectedTab != AuraNavTab.HOME
     ) {
@@ -294,6 +298,7 @@ private fun AuraRootScreen(
                 else playerSheetMotion.close { showNowPlaying = false }
             }
             selectedPlaylist != null -> viewModel.closePlaylist()
+            selectedArtist != null -> viewModel.closeArtist()
             overlayScreen != OverlayScreen.NONE -> overlayScreen = OverlayScreen.NONE
             selectedTab != AuraNavTab.HOME -> {
                 selectedTab = AuraNavTab.HOME
@@ -626,6 +631,7 @@ private fun AuraRootScreen(
                         },
                         onPlayTracks = viewModel::playTracks,
                         onPlaylistClick = viewModel::openPlaylist,
+                        onArtistClick = viewModel::openArtist,
                         onToggleLike = viewModel::toggleLike,
                         onTrackMoreClick = { trackOptionsTarget = it },
                         bottomInsetPadding = bottomOverlayPadding,
@@ -679,6 +685,7 @@ private fun AuraRootScreen(
                     selectedTab = selectedTab,
                     onSelectTab = {
                         viewModel.closePlaylist()
+                        viewModel.closeArtist()
                         selectedTab = it
                         isBottomBarCollapsed = false
                     },
@@ -863,12 +870,33 @@ private fun AuraRootScreen(
                         onAddToQueue = viewModel::addToQueue,
                         onShareTrack = viewModel::shareViaSongLink,
                         onAddToPlaylist = { addToPlaylistTarget = it },
+                        onArtistClick = { artistName ->
+                            if (reduceMotion) showNowPlaying = false
+                            else playerSheetMotion.close { showNowPlaying = false }
+                            viewModel.openArtist(artistName)
+                        },
                         onSpeedChange = viewModel::setPlaybackSpeed,
                         onSleepTimerSelect = viewModel::setSleepTimer,
                         onTranslateLyrics = { viewModel.translateCurrentLyrics() },
                         onShowStatsForNerds = { statsForNerdsTarget = activeTrack }
                     )
                 }
+            }
+        }
+
+        selectedArtist?.let { activeArtist ->
+            if (overlayScreen == OverlayScreen.NONE && !showNowPlaying && selectedPlaylist == null) {
+                ArtistDetailScreen(
+                    artist = activeArtist,
+                    isLoading = isLoadingArtist,
+                    currentTrackId = currentTrack?.id,
+                    onBack = viewModel::closeArtist,
+                    onPlayTracks = viewModel::playTracks,
+                    onToggleLike = viewModel::toggleLike,
+                    onTrackMoreClick = { trackOptionsTarget = it },
+                    onAlbumClick = viewModel::openPlaylist,
+                    bottomInsetPadding = bottomOverlayPadding,
+                )
             }
         }
 

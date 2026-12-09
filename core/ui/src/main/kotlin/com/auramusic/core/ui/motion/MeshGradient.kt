@@ -118,21 +118,20 @@ fun MeshGradientBackground(
                     val palette = Palette.from(bitmap).maximumColorCount(16).generate()
                     val defaultArgb = fallbackPalette.primary.toArgb()
 
-                    val c1 = palette.getVibrantColor(
-                        palette.getDominantColor(defaultArgb)
-                    ).clampForMesh(maxLightness = 0.42f, minSaturation = 0.25f)
+                    val dominant = palette.getDominantColor(defaultArgb)
+                    val vibrant = palette.getVibrantColor(dominant)
+
+                    val c1 = vibrant.clampForMesh(maxLightness = 0.48f, minSaturation = 0.42f)
 
                     val c2 = palette.getDarkVibrantColor(
-                        palette.getMutedColor(fallbackPalette.secondary.toArgb())
-                    ).clampForMesh(maxLightness = 0.34f, minSaturation = 0.20f)
+                        palette.getDarkMutedColor(dominant)
+                    ).clampForMesh(maxLightness = 0.38f, minSaturation = 0.34f)
 
-                    val c3 = palette.getDarkMutedColor(
-                        palette.getDominantColor(fallbackPalette.tertiary.toArgb())
-                    ).clampForMesh(maxLightness = 0.30f, minSaturation = 0.18f)
+                    val c3 = dominant.clampForMesh(maxLightness = 0.36f, minSaturation = 0.30f)
 
                     val c4 = palette.getLightVibrantColor(
-                        palette.getVibrantColor(fallbackPalette.quaternary.toArgb())
-                    ).clampForMesh(maxLightness = 0.38f, minSaturation = 0.22f)
+                        vibrant
+                    ).clampForMesh(maxLightness = 0.46f, minSaturation = 0.36f)
 
                     MeshPalette(
                         primary = Color(c1),
@@ -195,28 +194,28 @@ fun MeshGradientBackground(
                 }
 
                 val maxDim = maxOf(w, h)
-                val r1 = maxDim * 0.72f
-                val r2 = maxDim * 0.68f
-                val r3 = maxDim * 0.70f
-                val r4 = maxDim * 0.64f
+                val r1 = maxDim * 0.82f
+                val r2 = maxDim * 0.78f
+                val r3 = maxDim * 0.80f
+                val r4 = maxDim * 0.74f
 
                 val b1 = Brush.radialGradient(
-                    colors = listOf(c1State.value.copy(alpha = 0.78f * alphaScale), Color.Transparent),
+                    colors = listOf(c1State.value.copy(alpha = 0.94f * alphaScale), Color.Transparent),
                     center = Offset.Zero,
                     radius = r1
                 )
                 val b2 = Brush.radialGradient(
-                    colors = listOf(c2State.value.copy(alpha = 0.70f * alphaScale), Color.Transparent),
+                    colors = listOf(c2State.value.copy(alpha = 0.86f * alphaScale), Color.Transparent),
                     center = Offset.Zero,
                     radius = r2
                 )
                 val b3 = Brush.radialGradient(
-                    colors = listOf(c3State.value.copy(alpha = 0.65f * alphaScale), Color.Transparent),
+                    colors = listOf(c3State.value.copy(alpha = 0.82f * alphaScale), Color.Transparent),
                     center = Offset.Zero,
                     radius = r3
                 )
                 val b4 = Brush.radialGradient(
-                    colors = listOf(c4State.value.copy(alpha = 0.58f * alphaScale), Color.Transparent),
+                    colors = listOf(c4State.value.copy(alpha = 0.76f * alphaScale), Color.Transparent),
                     center = Offset.Zero,
                     radius = r4
                 )
@@ -256,7 +255,9 @@ fun MeshGradientBackground(
 private fun Int.clampForMesh(maxLightness: Float, minSaturation: Float): Int {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(this, hsl)
-    hsl[1] = hsl[1].coerceIn(minSaturation, 0.88f)
-    hsl[2] = hsl[2].coerceIn(0.14f, maxLightness)
+    if (hsl[1] > 0.06f) {
+        hsl[1] = (hsl[1] * 1.25f).coerceIn(minSaturation, 0.96f)
+    }
+    hsl[2] = hsl[2].coerceIn(0.16f, maxLightness)
     return ColorUtils.HSLToColor(hsl)
 }

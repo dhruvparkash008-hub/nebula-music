@@ -119,6 +119,7 @@ fun LibraryScreen(
     bottomInsetPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onPlaylistClick: (Playlist) -> Unit = {},
+    onArtistClick: (String) -> Unit = {},
     onScrollDirectionChanged: (Boolean) -> Unit = {}
 ) {
     val listState = rememberLazyListState()
@@ -484,7 +485,7 @@ fun LibraryScreen(
                                 isDownloaded = false
                             ),
                             isPlaying = false,
-                            onClick = { onPlayTracks(tracks, 0) },
+                            onClick = { onArtistClick(artist) },
                             onToggleLike = null,
                             onMoreClick = null,
                             modifier = Modifier.padding(horizontal = 12.dp)

@@ -48,8 +48,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,6 +66,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,10 +158,23 @@ fun AppleLyricsView(
         LazyColumn(
             state = listState,
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(nestedScrollConnection)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.08f to Color.Black,
+                            0.86f to Color.Black,
+                            1f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
         ) {
             itemsIndexed(
                 items = lyrics.lines,
@@ -270,18 +288,19 @@ private fun LyricLineItem(
             isActive -> 1.0f
             disableBlur -> 0.65f
             distanceFromActive == 0 -> 1.0f
-            distanceFromActive == 1 -> 0.52f
-            else -> 0.28f
+            distanceFromActive == 1 -> 0.48f
+            else -> 0.25f
         },
         animationSpec = tween(durationMillis = 280),
         label = "LyricLineAlpha"
     )
 
     val baseTextStyle = MaterialTheme.typography.headlineMedium.copy(
-        fontSize = fontSizeSp.sp,
-        lineHeight = (fontSizeSp * 1.27f).sp,
+        fontSize = 30.sp,
+        lineHeight = 38.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.4).sp,
+        textAlign = TextAlign.Start,
         shadow = if (isActive) {
             Shadow(
                 color = textColor.copy(alpha = 0.36f),
@@ -340,61 +359,85 @@ private fun LyricLineItem(
                 )
             }
         }
-    } else if (isActive && isWordSynced && line.words.isNotEmpty() && !line.isInstrumental) {
-        val annotated = remember(line.words, currentPositionMs, textColor) {
-            buildAnnotatedString {
-                line.words.forEachIndexed { idx, word ->
-                    val wordDuration = (word.endTimeMs - word.startTimeMs).coerceAtLeast(1L)
-                    val rawProgress = ((currentPositionMs - word.startTimeMs).toFloat() / wordDuration)
-                        .coerceIn(0f, 1f)
-                    // Apple/GSAP cubic ease-out curve for crisp, 120Hz word-by-word illumination
-                    val easedProgress = 1f - (1f - rawProgress) * (1f - rawProgress) * (1f - rawProgress)
-                    val wordColor = lerp(
-                        start = textColor.copy(alpha = 0.36f),
-                        stop = textColor,
-                        fraction = easedProgress
+    } else if (isActive && !line.isInstrumental) {
+        val progress = remember(line, isWordSynced, currentPositionMs) {
+            if (isWordSynced && line.words.isNotEmpty()) {
+                val totalChars = (line.words.sumOf { it.text.length } + (line.words.size - 1)).coerceAtLeast(1)
+                var sweptChars = 0f
+                for (idx in line.words.indices) {
+                    val word = line.words[idx]
+                    val wordLen = word.text.length.toFloat()
+                    when {
+                        currentPositionMs >= word.endTimeMs -> {
+                            sweptChars += wordLen + if (idx < line.words.lastIndex) 1f else 0f
+                        }
+                        currentPositionMs > word.startTimeMs -> {
+                            val wordDur = (word.endTimeMs - word.startTimeMs).coerceAtLeast(1L)
+                            val frac = ((currentPositionMs - word.startTimeMs).toFloat() / wordDur).coerceIn(0f, 1f)
+                            sweptChars += wordLen * frac
+                            break
+                        }
+                        else -> break
+                    }
+                }
+                (sweptChars / totalChars).coerceIn(0f, 1f)
+            } else {
+                val duration = if (line.endTimeMs > line.startTimeMs) {
+                    line.endTimeMs - line.startTimeMs
+                } else {
+                    3000L
+                }
+                ((currentPositionMs - line.startTimeMs).toFloat() / duration).coerceIn(0f, 1f)
+            }
+        }
+
+        val sweepBrush = remember(progress, textColor) {
+            val feather = 0.14f
+            val sweep = progress * (1f + feather)
+            val alpha0 = 0.42f + 0.58f * (sweep / feather).coerceIn(0f, 1f)
+            val alpha1 = 0.42f + 0.58f * ((sweep - 1f) / feather).coerceIn(0f, 1f)
+            val s0 = (sweep - feather).coerceIn(0f, 1f)
+            val sMid = (sweep - feather * 0.5f).coerceIn(s0, 1f)
+            val sEnd = sweep.coerceIn(sMid, 1f)
+
+            when {
+                progress <= 0.001f -> Brush.horizontalGradient(
+                    0f to textColor.copy(alpha = 0.42f),
+                    1f to textColor.copy(alpha = 0.42f)
+                )
+                progress >= 0.999f -> Brush.horizontalGradient(
+                    0f to textColor,
+                    1f to textColor
+                )
+                s0 > 0.001f -> Brush.horizontalGradient(
+                    0f to textColor,
+                    s0 to textColor,
+                    sMid to textColor.copy(alpha = 0.78f),
+                    sEnd to textColor.copy(alpha = 0.42f),
+                    1f to textColor.copy(alpha = alpha1)
+                )
+                else -> {
+                    val midAlpha = 0.42f + 0.58f * ((sweep - sMid) / feather).coerceIn(0f, 1f)
+                    Brush.horizontalGradient(
+                        0f to textColor.copy(alpha = alpha0),
+                        sMid to textColor.copy(alpha = midAlpha),
+                        sEnd to textColor.copy(alpha = 0.42f),
+                        1f to textColor.copy(alpha = alpha1)
                     )
-                    val isCurrentlySinging = rawProgress in 0.01f..0.99f
-                    withStyle(
-                        SpanStyle(
-                            color = wordColor,
-                            fontWeight = if (isCurrentlySinging || easedProgress > 0.35f) FontWeight.Bold else FontWeight.SemiBold,
-                            shadow = if (isCurrentlySinging) {
-                                Shadow(
-                                    color = textColor.copy(alpha = 0.65f),
-                                    offset = Offset.Zero,
-                                    blurRadius = 22f
-                                )
-                            } else {
-                                null
-                            }
-                        )
-                    ) {
-                        append(word.text)
-                    }
-                    if (idx < line.words.lastIndex && !word.text.endsWith(" ")) {
-                        append(" ")
-                    }
                 }
             }
         }
 
         Text(
-            text = annotated,
-            style = baseTextStyle,
+            text = displayContent,
+            style = baseTextStyle.copy(brush = sweepBrush),
             modifier = lineModifier
         )
     } else {
-        val lineColor = if (isActive) {
-            textColor
-        } else {
-            textColor.copy(alpha = 0.92f)
-        }
-
         Text(
             text = displayContent,
             style = baseTextStyle,
-            color = lineColor,
+            color = textColor.copy(alpha = 0.92f),
             modifier = lineModifier
         )
     }

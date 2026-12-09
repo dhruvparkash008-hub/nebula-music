@@ -32,6 +32,7 @@ import com.auramusic.core.model.UiCustomizationConfig
 import com.auramusic.core.network.AccountPreferences
 import com.auramusic.core.network.AddonManager
 import com.auramusic.core.network.AiHubRepository
+import com.auramusic.core.network.ArtistPageData
 import com.auramusic.core.network.CanvasRepository
 import com.auramusic.core.network.CloudMusicRepository
 import com.auramusic.core.network.IntegrationsRepository
@@ -44,6 +45,7 @@ import com.auramusic.core.network.StreamResolver
 import com.auramusic.core.network.YouTubeMusicClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -182,6 +184,14 @@ class AuraViewModel @Inject constructor(
 
     private val _isLoadingPlaylist = MutableStateFlow(false)
     val isLoadingPlaylist: StateFlow<Boolean> = _isLoadingPlaylist.asStateFlow()
+
+    private val _selectedArtist = MutableStateFlow<ArtistPageData?>(null)
+    val selectedArtist: StateFlow<ArtistPageData?> = _selectedArtist.asStateFlow()
+
+    private val _isLoadingArtist = MutableStateFlow(false)
+    val isLoadingArtist: StateFlow<Boolean> = _isLoadingArtist.asStateFlow()
+
+    private var autoSearchJob: Job? = null
 
     private var infiniteShelfCursor = 0
     private val infiniteShelfQueries = listOf(
@@ -385,9 +395,15 @@ class AuraViewModel @Inject constructor(
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+        autoSearchJob?.cancel()
         if (query.isBlank()) {
             _searchResults.value = emptyList()
             _isSearching.value = false
+        } else if (query.trim().length >= 2) {
+            autoSearchJob = viewModelScope.launch {
+                delay(350L)
+                executeSearch(query)
+            }
         }
     }
 
@@ -551,7 +567,11 @@ class AuraViewModel @Inject constructor(
                         .orEmpty()
                         .map { it.toModel() }
                 } else {
-                    youTubeMusicClient.getPlaylistTracks(playlist.id)
+                    youTubeMusicClient.getPlaylistTracks(
+                        browseId = playlist.id,
+                        fallbackTitle = playlist.title,
+                        fallbackArtworkUrl = playlist.artworkUrl
+                    )
                 }
                 if (_selectedPlaylist.value?.id == playlist.id) {
                     _selectedPlaylist.value = playlist.copy(
@@ -568,6 +588,46 @@ class AuraViewModel @Inject constructor(
     fun closePlaylist() {
         _selectedPlaylist.value = null
         _isLoadingPlaylist.value = false
+    }
+
+    fun openArtist(artistName: String) {
+        val primary = artistName.split(",", "&", "feat.", "ft.", "•")
+            .firstOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: artistName.trim()
+        if (primary.isBlank()) return
+
+        val cachedTracks = youTubeMusicClient.deduplicateTracks(
+            (localTracks.value + _quickPicks.value + _searchResults.value + _infiniteShelves.value.flatMap { it.second })
+                .filter { it.artist.contains(primary, ignoreCase = true) }
+        )
+        val cachedPhoto = _artistPhotos.value[primary] ?: _artistPhotos.value[artistName]
+
+        _selectedArtist.value = ArtistPageData(
+            name = primary,
+            imageUrl = cachedPhoto,
+            topTracks = cachedTracks
+        )
+        viewModelScope.launch {
+            _isLoadingArtist.value = true
+            try {
+                val details = runCatching { youTubeMusicClient.getArtistDetails(primary) }.getOrNull()
+                if (details != null && _selectedArtist.value != null) {
+                    _selectedArtist.value = details.copy(
+                        imageUrl = details.imageUrl ?: cachedPhoto,
+                        topTracks = if (details.topTracks.isNotEmpty()) details.topTracks else cachedTracks
+                    )
+                }
+            } finally {
+                _isLoadingArtist.value = false
+            }
+        }
+    }
+
+    fun closeArtist() {
+        _selectedArtist.value = null
+        _isLoadingArtist.value = false
     }
 
     fun addTrackToPlaylist(playlistId: String, track: Track) {
