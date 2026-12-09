@@ -285,7 +285,7 @@ fun HomeScreen(
                     ) {
                         itemsIndexed(
                             items = topPickTracks,
-                            key = { _, t -> "top_pick_${t.id}" },
+                            key = { idx, t -> "top_pick_${idx}_${t.id}" },
                             contentType = { _, _ -> "top_pick" }
                         ) { index, track ->
                             val primaryArtist = primaryArtistOf(track.artist)
@@ -325,7 +325,7 @@ fun HomeScreen(
                     ) {
                         itemsIndexed(
                             items = columns,
-                            key = { _, col -> "recent_col_${col.joinToString("_") { it.id }}" },
+                            key = { idx, col -> "recent_${idx}_${col.joinToString("_") { it.id }}" },
                             contentType = { _, _ -> "song_column" }
                         ) { colIdx, colTracks ->
                             Column(
@@ -428,11 +428,11 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = horizontalPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(
+                        itemsIndexed(
                             items = albumMixPlaylists,
-                            key = { "alb_${it.id}" },
-                            contentType = { "square_card" }
-                        ) { playlist ->
+                            key = { idx, playlist -> "alb_${idx}_${playlist.id}" },
+                            contentType = { _, _ -> "square_card" }
+                        ) { _, playlist ->
                             SquareEditorialCard(
                                 title = playlist.title,
                                 subtitle = "Album • ${playlist.tracks.size} tracks",
@@ -466,7 +466,7 @@ fun HomeScreen(
                     ) {
                         itemsIndexed(
                             items = trendingSongColumns,
-                            key = { _, col -> "trend_col_${col.joinToString("_") { it.id }}" },
+                            key = { idx, col -> "trend_col_${idx}_${col.joinToString("_") { it.id }}" },
                             contentType = { _, _ -> "song_column" }
                         ) { colIdx, colTracks ->
                             Column(
@@ -507,7 +507,7 @@ fun HomeScreen(
                     ) {
                         itemsIndexed(
                             items = videoHighlightTracks,
-                            key = { _, t -> "vid_${t.id}" },
+                            key = { idx, t -> "vid_${idx}_${t.id}" },
                             contentType = { _, _ -> "video_card" }
                         ) { index, track ->
                             WidescreenVideoCard(
@@ -538,11 +538,11 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = horizontalPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(
+                        itemsIndexed(
                             items = communityPlaylists,
-                            key = { "comm_${it.id}" },
-                            contentType = { "square_card" }
-                        ) { playlist ->
+                            key = { idx, playlist -> "comm_${idx}_${playlist.id}" },
+                            contentType = { _, _ -> "square_card" }
+                        ) { _, playlist ->
                             SquareEditorialCard(
                                 title = playlist.title,
                                 subtitle = "${playlist.tracks.size} songs",

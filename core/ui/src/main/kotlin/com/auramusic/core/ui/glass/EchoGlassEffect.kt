@@ -94,6 +94,7 @@ fun Modifier.echoLiquidGlass(
     blurRadiusDp: Float? = null,
     surfaceOpacity: Float? = null,
     component: GlassComponent? = null,
+    interactiveScale: Float = 1f,
 ): Modifier {
     val backdrop = LocalAppBackdrop.current
     val echoGlass = LocalEchoGlassSettings.current
@@ -115,8 +116,11 @@ fun Modifier.echoLiquidGlass(
     val resolutionScale = echoGlassResolutionScale(resolvedBlur)
     val density = LocalDensity.current
     val blurPx = with(density) { resolvedBlur.dp.toPx() } * resolutionScale
-    val lensHeightPx = with(density) { (echoGlass.lensHeight * LENS_MAX_DP).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val lensAmountPx = with(density) { (echoGlass.lensAmount * LENS_MAX_DP).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
+    val effectiveLensHeight = if (echoGlass.lensHeight > 0f) echoGlass.lensHeight.coerceAtLeast(0.65f) else 0f
+    val effectiveLensAmount = if (echoGlass.lensAmount > 0f) echoGlass.lensAmount.coerceAtLeast(0.65f) else 0f
+    val lensScale = interactiveScale.coerceIn(0.8f, 1.5f)
+    val lensHeightPx = with(density) { (effectiveLensHeight * LENS_MAX_DP * lensScale).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
+    val lensAmountPx = with(density) { (effectiveLensAmount * LENS_MAX_DP * lensScale).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
 
     val resolvedOpacity = (surfaceOpacity ?: echoGlass.surfaceOpacity).coerceIn(0f, 1f)
     val saturation = echoGlassSaturation(echoGlass.vibrancy)

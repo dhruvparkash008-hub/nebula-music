@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AddToQueue
 import androidx.compose.material.icons.rounded.Download
@@ -53,7 +54,8 @@ fun TrackOptionsSheet(
     onDownload: (Track) -> Unit,
     onToggleLike: (Track) -> Unit,
     onShareSongLink: (Track) -> Unit = {},
-    onShowStatsForNerds: (Track) -> Unit = {}
+    onShowStatsForNerds: (Track) -> Unit = {},
+    onAddToPlaylist: (Track) -> Unit = {}
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -124,6 +126,14 @@ fun TrackOptionsSheet(
                 label = "Add to Queue",
                 onClick = {
                     onAddToQueue(track)
+                    onDismiss()
+                }
+            )
+            OptionRow(
+                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                label = "Add to playlist",
+                onClick = {
+                    onAddToPlaylist(track)
                     onDismiss()
                 }
             )

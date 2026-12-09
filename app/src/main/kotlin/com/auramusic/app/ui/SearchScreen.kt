@@ -219,7 +219,7 @@ fun SearchScreen(
             ) {
                 itemsIndexed(
                     items = results,
-                    key = { _, t -> t.id },
+                    key = { idx, t -> "${idx}_${t.id}" },
                     contentType = { _, _ -> "track" }
                 ) { index, track ->
                     TrackRow(

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -44,7 +45,6 @@ import com.auramusic.core.model.Track
 import com.auramusic.core.ui.components.TrackRow
 import com.auramusic.core.ui.glass.GlassCardSurface
 import com.auramusic.core.ui.theme.AuraTheme
-import dev.chrisbanes.haze.HazeState
 
 private val AI_QUICK_PROMPTS = listOf(
     "Late night neon drive",
@@ -60,7 +60,6 @@ fun AiHubScreen(
     recommendation: AiRecommendationSet?,
     isGenerating: Boolean,
     currentTrackId: String?,
-    hazeState: HazeState,
     onBack: () -> Unit,
     onUpdateConfig: ((AiHubConfig) -> AiHubConfig) -> Unit,
     onGenerateMix: (String) -> Unit,
@@ -155,6 +154,7 @@ fun AiHubScreen(
                     ) {
                         if (isGenerating) {
                             CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
                                 color = AuraTheme.colors.textPrimary,
                                 strokeWidth = 2.dp
                             )
@@ -200,7 +200,7 @@ fun AiHubScreen(
                 }
             }
 
-            itemsIndexed(recommendation.tracks, key = { _, t -> "ai_${t.id}" }) { index, track ->
+            itemsIndexed(recommendation.tracks, key = { idx, t -> "ai_${idx}_${t.id}" }) { index, track ->
                 TrackRow(
                     track = track,
                     isPlaying = track.id == currentTrackId,

@@ -234,6 +234,7 @@ fun SettingsScreen(
     onConnectSpotify: (String) -> Unit,
     onSyncSpotify: () -> Unit,
     onDisconnectSpotify: () -> Unit,
+    onRescanLocal: () -> Unit = {},
     bottomInsetPadding: PaddingValues = PaddingValues(bottom = 110.dp),
     modifier: Modifier = Modifier,
 ) {
@@ -344,6 +345,7 @@ fun SettingsScreen(
     val showNerdStats = prefs.showNerdStats
 
     var showGoogleDialog by remember { mutableStateOf(false) }
+    var showSpotifyDialog by remember { mutableStateOf(false) }
     var showAddAddonDialog by remember { mutableStateOf(false) }
     var eqExpanded by rememberSaveable { mutableStateOf(soundConfig.eqEnabled) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -593,7 +595,7 @@ fun SettingsScreen(
                             },
                             onClick = {
                                 if (accountsState.spotifyConnected) onSyncSpotify()
-                                else onConnectSpotify("")
+                                else showSpotifyDialog = true
                             },
                         )
                     }
@@ -634,7 +636,7 @@ fun SettingsScreen(
             }
 
             // ── BitChord Root: Audio Quality + 10 Categories Card ────────────
-            if (currentCategory == null && !searching) {
+            if (currentCategory == null || searching) {
                 SquircleSettingsGroup(
                     search = search,
                     header = "Audio Quality",
@@ -670,7 +672,9 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
 
+            if (currentCategory == null && !searching) {
                 SquircleSettingsGroup(
                     search = search,
                     header = "",
@@ -1244,7 +1248,8 @@ fun SettingsScreen(
                         SettingsRow(
                             icon = Icons.Rounded.Info,
                             title = "Library Rescan",
-                            subtitle = "Open the Library tab and pull to refresh whenever you add new audio files",
+                            subtitle = "Tap to scan device for new audio files",
+                            onClick = onRescanLocal,
                         )
                     }
                 }
@@ -1293,7 +1298,11 @@ fun SettingsScreen(
                         SettingsRow(
                             icon = Icons.Rounded.GraphicEq,
                             title = "Last.fm Scrobbling",
-                            subtitle = if (integrationsConfig.lastFmEnabled) "Scrobbling active" else "Not connected",
+                            subtitle = when {
+                                integrationsConfig.lastFmEnabled && integrationsConfig.lastFmSessionKey.isBlank() -> "Requires session key"
+                                integrationsConfig.lastFmEnabled -> "Scrobbling active"
+                                else -> "Not connected"
+                            },
                             trailing = {
                                 IosSwitch(
                                     checked = integrationsConfig.lastFmEnabled,
@@ -1307,7 +1316,11 @@ fun SettingsScreen(
                         SettingsRow(
                             icon = Icons.Rounded.BarChart,
                             title = "ListenBrainz",
-                            subtitle = if (integrationsConfig.listenBrainzEnabled) "Submitting listens" else "Not connected",
+                            subtitle = when {
+                                integrationsConfig.listenBrainzEnabled && integrationsConfig.listenBrainzToken.isBlank() -> "Requires token"
+                                integrationsConfig.listenBrainzEnabled -> "Submitting listens"
+                                else -> "Not connected"
+                            },
                             trailing = {
                                 IosSwitch(
                                     checked = integrationsConfig.listenBrainzEnabled,
@@ -1321,7 +1334,11 @@ fun SettingsScreen(
                         SettingsRow(
                             icon = Icons.Rounded.Groups,
                             title = "Discord Rich Presence",
-                            subtitle = "Broadcast now-playing status to Discord",
+                            subtitle = when {
+                                integrationsConfig.discordRpcEnabled && integrationsConfig.discordToken.isBlank() -> "Requires token"
+                                integrationsConfig.discordRpcEnabled -> "Broadcasting now-playing status"
+                                else -> "Broadcast now-playing status to Discord"
+                            },
                             trailing = {
                                 IosSwitch(
                                     checked = integrationsConfig.discordRpcEnabled,
@@ -1425,7 +1442,9 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = SettingsHeaderColor,
                         modifier = Modifier.clickable {
-                            uriHandler.openUri("https://github.com/dhruvparkash008-hub/nebula-music")
+                            runCatching {
+                                uriHandler.openUri("https://github.com/dhruvparkash008-hub/nebula-music")
+                            }
                         },
                     )
                 }
@@ -1460,6 +1479,37 @@ fun SettingsScreen(
             onAuthenticated = { name, cookie ->
                 onConnectYoutubeMusic(name, cookie)
                 showGoogleDialog = false
+            },
+        )
+    }
+
+    if (showSpotifyDialog) {
+        var clientId by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSpotifyDialog = false },
+            title = { Text("Connect Spotify") },
+            text = {
+                OutlinedTextField(
+                    value = clientId,
+                    onValueChange = { clientId = it },
+                    label = { Text("Spotify Client ID") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = clientId.isNotBlank(),
+                    onClick = {
+                        val trimmed = clientId.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onConnectSpotify(trimmed)
+                            showSpotifyDialog = false
+                        }
+                    },
+                ) { Text("Connect") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSpotifyDialog = false }) { Text("Cancel") }
             },
         )
     }

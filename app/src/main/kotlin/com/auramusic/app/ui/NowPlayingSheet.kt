@@ -5,14 +5,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -103,6 +108,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -179,6 +185,9 @@ fun NowPlayingSheet(
     playbackSpeed: Float = 1.0f,
     sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
     isUpgradingQuality: Boolean = false,
+    isAutomixing: Boolean = false,
+    automixPhaseLabel: String? = null,
+    smartFadeEnabled: Boolean = false,
     externalMotion: PlayerSheetMotion? = null,
     onDismiss: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -192,6 +201,11 @@ fun NowPlayingSheet(
     onUpgradeQuality: () -> Unit = {},
     onPlayQueueTrack: (Int) -> Unit = {},
     onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onQueueTrackMoreClick: (Track) -> Unit = {},
+    onPlayNext: (Track) -> Unit = {},
+    onAddToQueue: (Track) -> Unit = {},
+    onShareTrack: (Track) -> Unit = {},
+    onAddToPlaylist: (Track) -> Unit = {},
     onMoreClick: () -> Unit = {},
     onSpeedChange: (Float) -> Unit = {},
     onSleepTimerSelect: (SleepTimerOption) -> Unit = {},
@@ -200,6 +214,7 @@ fun NowPlayingSheet(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    BackHandler { onDismiss() }
     var panelMode by remember { mutableStateOf(PlayerPanelMode.ARTWORK) }
     var showPlayerOptionsMenu by remember { mutableStateOf(false) }
     var showAudioOutputSheet by remember { mutableStateOf(false) }
@@ -209,6 +224,10 @@ fun NowPlayingSheet(
     val animatedCanvas by AuraSettingsDataStore.animatedCanvas(context).collectAsStateWithLifecycle(initialValue = true)
     val showNerdStats by AuraSettingsDataStore.nerdStats(context).collectAsStateWithLifecycle(initialValue = false)
     val fullBleed by AuraSettingsDataStore.fullBleed(context).collectAsStateWithLifecycle(initialValue = true)
+    val reduceMotion by AuraSettingsDataStore.reduceAnim(context).collectAsStateWithLifecycle(initialValue = false)
+    val kenBurnsModifier = rememberKenBurnsArtworkModifier(
+        active = animatedCanvas && canvasUrl.isNullOrBlank() && isPlaying && !reduceMotion
+    )
 
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
@@ -264,7 +283,7 @@ fun NowPlayingSheet(
             context,
             volumeReceiver,
             IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            ContextCompat.RECEIVER_EXPORTED
         )
         onDispose {
             runCatching { context.unregisterReceiver(volumeReceiver) }
@@ -456,6 +475,7 @@ fun NowPlayingSheet(
                             .let { base ->
                                 if (fullBleed) {
                                     base
+                                        .clipToBounds()
                                         .graphicsLayer {
                                             compositingStrategy = CompositingStrategy.Offscreen
                                         }
@@ -480,7 +500,9 @@ fun NowPlayingSheet(
                                 model = heroRequest,
                                 contentDescription = track.title,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(kenBurnsModifier)
                             )
                             if (animatedCanvas) {
                                 AuraCanvasArtwork(
@@ -585,7 +607,9 @@ fun NowPlayingSheet(
                                     model = heroRequest,
                                     contentDescription = track.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(kenBurnsModifier)
                                 )
                                 if (animatedCanvas) {
                                     AuraCanvasArtwork(
@@ -628,6 +652,7 @@ fun NowPlayingSheet(
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onMoveQueueItem(from, to)
                                     },
+                                    onQueueTrackMoreClick = onQueueTrackMoreClick,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
@@ -644,6 +669,9 @@ fun NowPlayingSheet(
                                 audioInfo = audioInfo,
                                 lyrics = lyrics,
                                 isUpgradingQuality = isUpgradingQuality,
+                                isAutomixing = isAutomixing,
+                                automixPhaseLabel = automixPhaseLabel,
+                                smartFadeEnabled = smartFadeEnabled,
                                 showNerdStats = showNerdStats,
                                 hideVolumeBar = hideVolumeBar,
                                 volumeLevel = volumeLevel,
@@ -784,6 +812,7 @@ fun NowPlayingSheet(
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onMoveQueueItem(from, to)
                                     },
+                                    onQueueTrackMoreClick = onQueueTrackMoreClick,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
@@ -802,6 +831,9 @@ fun NowPlayingSheet(
                         audioInfo = audioInfo,
                         lyrics = lyrics,
                         isUpgradingQuality = isUpgradingQuality,
+                        isAutomixing = isAutomixing,
+                        automixPhaseLabel = automixPhaseLabel,
+                        smartFadeEnabled = smartFadeEnabled,
                         showNerdStats = showNerdStats,
                         hideVolumeBar = hideVolumeBar,
                         volumeLevel = volumeLevel,
@@ -914,14 +946,17 @@ fun NowPlayingSheet(
                             QuickMenuAction(
                                 icon = Icons.Rounded.HeartBroken,
                                 label = "Dislike",
-                                onClick = { showPlayerOptionsMenu = false }
+                                onClick = {
+                                    showPlayerOptionsMenu = false
+                                    onSkipNext()
+                                }
                             )
                             QuickMenuAction(
                                 icon = Icons.Rounded.Share,
                                 label = "Share",
                                 onClick = {
                                     showPlayerOptionsMenu = false
-                                    onMoreClick()
+                                    onShareTrack(track)
                                 }
                             )
                         }
@@ -932,16 +967,16 @@ fun NowPlayingSheet(
                         }
                         MenuOptionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist") {
                             showPlayerOptionsMenu = false
-                            onMoreClick()
+                            onAddToPlaylist(track)
                         }
                         MenuDivider()
                         MenuOptionRow(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play next") {
                             showPlayerOptionsMenu = false
-                            onMoreClick()
+                            onPlayNext(track)
                         }
                         MenuOptionRow(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") {
                             showPlayerOptionsMenu = false
-                            onMoreClick()
+                            onAddToQueue(track)
                         }
                         MenuOptionRow(Icons.Rounded.Download, if (track.isDownloaded) "Downloaded" else "Download") {
                             showPlayerOptionsMenu = false
@@ -1016,7 +1051,14 @@ fun NowPlayingSheet(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = AuraTheme.colors.textPrimary.copy(alpha = 0.08f),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showAudioOutputSheet = false
+                                runCatching {
+                                    context.startActivity(Intent(android.provider.Settings.ACTION_CAST_SETTINGS))
+                                }
+                            }
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -1069,7 +1111,11 @@ fun NowPlayingSheet(
                 containerColor = AuraTheme.colors.surfaceCardElevated,
                 contentColor = AuraTheme.colors.textPrimary,
             ) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Column(
+                    Modifier
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                ) {
                     Text("Sleep timer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(10.dp))
                     SleepTimerOption.entries.forEach { opt ->
@@ -1136,6 +1182,7 @@ private fun NowPlayingPanelHost(
     onTranslateLyrics: () -> Unit,
     onPlayQueueTrack: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
+    onQueueTrackMoreClick: (Track) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier) {
@@ -1212,7 +1259,7 @@ private fun NowPlayingPanelHost(
                                     track = qTrack,
                                     isPlaying = qTrack.id == track.id,
                                     onClick = { onPlayQueueTrack(index) },
-                                    onMoreClick = {},
+                                    onMoreClick = { onQueueTrackMoreClick(qTrack) },
                                     modifier = Modifier.weight(1f)
                                 )
                                 Column(
@@ -1264,6 +1311,9 @@ private fun NowPlayingControlsColumn(
     audioInfo: PlaybackAudioInfo,
     lyrics: LyricsResult?,
     isUpgradingQuality: Boolean,
+    isAutomixing: Boolean = false,
+    automixPhaseLabel: String? = null,
+    smartFadeEnabled: Boolean = false,
     showNerdStats: Boolean,
     hideVolumeBar: Boolean,
     volumeLevel: Float,
@@ -1363,6 +1413,9 @@ private fun NowPlayingControlsColumn(
             durationMs = durationMs,
             audioInfo = audioInfo,
             isUpgradingQuality = isUpgradingQuality,
+            isAutomixing = isAutomixing,
+            automixPhaseLabel = automixPhaseLabel,
+            smartFadeEnabled = smartFadeEnabled,
             onSeekTo = onSeekTo
         )
 
@@ -1696,6 +1749,9 @@ private fun NowPlayingScrubberSection(
     durationMs: Long,
     audioInfo: PlaybackAudioInfo,
     isUpgradingQuality: Boolean,
+    isAutomixing: Boolean = false,
+    automixPhaseLabel: String? = null,
+    smartFadeEnabled: Boolean = false,
     onSeekTo: (Long) -> Unit
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
@@ -1733,6 +1789,113 @@ private fun NowPlayingScrubberSection(
             style = AuraTheme.typographyTokens.TabularTimestamp,
             color = Color.White.copy(alpha = 0.72f)
         )
+    }
+    AnimatedVisibility(
+        visible = isAutomixing || smartFadeEnabled,
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(180))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isAutomixing) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(AuraTheme.colors.accent)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Mixing • ${automixPhaseLabel ?: "Beat-matched"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else if (smartFadeEnabled) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "Automix",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberKenBurnsArtworkModifier(active: Boolean): Modifier {
+    val targetScale: Float
+    val targetTx: Float
+    val targetTy: Float
+    if (active) {
+        val transition = rememberInfiniteTransition(label = "kenBurns")
+        targetScale = transition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "kenBurnsScale"
+        ).value
+        targetTx = transition.animateFloat(
+            initialValue = -10f,
+            targetValue = 10f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 11000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "kenBurnsTx"
+        ).value
+        targetTy = transition.animateFloat(
+            initialValue = -8f,
+            targetValue = 8f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 13000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "kenBurnsTy"
+        ).value
+    } else {
+        targetScale = 1f
+        targetTx = 0f
+        targetTy = 0f
+    }
+    val scale = animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "kenBurnsSmoothScale"
+    )
+    val tx = animateFloatAsState(
+        targetValue = targetTx,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "kenBurnsSmoothTx"
+    )
+    val ty = animateFloatAsState(
+        targetValue = targetTy,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "kenBurnsSmoothTy"
+    )
+    return Modifier.graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+        translationX = tx.value
+        translationY = ty.value
     }
 }
 

@@ -41,7 +41,8 @@ import javax.inject.Singleton
 class PlaybackController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val trackQueueRegistry: TrackQueueRegistry,
-    private val audioOutputMonitor: AudioOutputMonitor
+    private val audioOutputMonitor: AudioOutputMonitor,
+    crossfadeEngine: CrossfadeEngine
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -91,6 +92,8 @@ class PlaybackController @Inject constructor(
         }
 
     val automixEnabledState: StateFlow<Boolean> = audioOutputMonitor.automixEnabledState
+    val isAutomixing: StateFlow<Boolean> = crossfadeEngine.isAutomixing
+    val automixPhaseLabel: StateFlow<String?> = crossfadeEngine.automixPhaseLabel
     var automixEnabled: Boolean
         get() = audioOutputMonitor.automixEnabled
         set(value) {

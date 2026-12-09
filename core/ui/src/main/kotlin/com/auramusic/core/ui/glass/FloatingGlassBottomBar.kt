@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -541,6 +542,32 @@ fun FloatingGlassBottomBar(
                         .then(gestureModifier)
                 ) {
                     // Sliding BitChord stretch/squash indicator pill
+                    val navBarGlassEnabled = echoGlass.isEnabledFor(GlassComponent.NAV_BAR)
+                    val indicatorBrush = remember(navBarGlassEnabled) {
+                        if (navBarGlassEnabled) {
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.36f),
+                                    Color.White.copy(alpha = 0.10f),
+                                    Color.White.copy(alpha = 0.22f)
+                                )
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                    val indicatorBorderBrush = remember(navBarGlassEnabled) {
+                        if (navBarGlassEnabled) {
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.55f),
+                                    Color.White.copy(alpha = 0.14f)
+                                )
+                            )
+                        } else {
+                            null
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .graphicsLayer {
@@ -554,7 +581,23 @@ fun FloatingGlassBottomBar(
                             .width(slotWidth)
                             .fillMaxHeight()
                             .clip(DockInsetIndicatorShape)
-                            .background(Color.White.copy(alpha = 0.22f))
+                            .let { base ->
+                                if (navBarGlassEnabled && indicatorBrush != null && indicatorBorderBrush != null) {
+                                    base
+                                        .echoLiquidGlass(
+                                            shape = DockInsetIndicatorShape,
+                                            tintColor = Color.White.copy(alpha = 0.14f),
+                                            blurRadiusDp = 4f,
+                                            surfaceOpacity = 0.16f,
+                                            component = GlassComponent.NAV_BAR,
+                                            interactiveScale = dragLiftScaleState.value
+                                        )
+                                        .background(indicatorBrush)
+                                        .border(0.75.dp, indicatorBorderBrush, DockInsetIndicatorShape)
+                                } else {
+                                    base.background(Color.White.copy(alpha = 0.22f))
+                                }
+                            }
                     )
 
                     Row(

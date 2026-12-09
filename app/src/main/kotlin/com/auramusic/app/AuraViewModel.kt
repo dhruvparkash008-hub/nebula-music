@@ -15,6 +15,7 @@ import com.auramusic.core.database.entity.TrackEntity
 import com.auramusic.core.model.AiHubConfig
 import com.auramusic.core.model.AiRecommendationSet
 import com.auramusic.core.model.AudioQuality
+import com.auramusic.core.model.AudioSourceType
 import com.auramusic.core.model.ConnectedAccountsState
 import com.auramusic.core.model.DownloadProgress
 import com.auramusic.core.model.IntegrationsConfig
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -89,6 +91,8 @@ class AuraViewModel @Inject constructor(
     val playbackSpeed: StateFlow<Float> = playbackController.playbackSpeed
     val sleepTimerOption: StateFlow<SleepTimerOption> = playbackController.sleepTimerOption
     val sleepTimerRemainingMs: StateFlow<Long?> = playbackController.sleepTimerRemainingMs
+    val isAutomixing: StateFlow<Boolean> = playbackController.isAutomixing
+    val automixPhaseLabel: StateFlow<String?> = playbackController.automixPhaseLabel
 
     val soundConfig: StateFlow<SoundConfig> = soundConfigRepository.soundConfig
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SoundConfig())
@@ -172,6 +176,12 @@ class AuraViewModel @Inject constructor(
 
     private val _isLoadingHome = MutableStateFlow(false)
     val isLoadingHome: StateFlow<Boolean> = _isLoadingHome.asStateFlow()
+
+    private val _selectedPlaylist = MutableStateFlow<Playlist?>(null)
+    val selectedPlaylist: StateFlow<Playlist?> = _selectedPlaylist.asStateFlow()
+
+    private val _isLoadingPlaylist = MutableStateFlow(false)
+    val isLoadingPlaylist: StateFlow<Boolean> = _isLoadingPlaylist.asStateFlow()
 
     private var infiniteShelfCursor = 0
     private val infiniteShelfQueries = listOf(
@@ -521,6 +531,61 @@ class AuraViewModel @Inject constructor(
                 playlistDao.upsertPlaylistTracks(listOf(PlaylistTrackCrossRef(id, initialTrack.id, 0)))
             }
             _statusMessage.value = "Created playlist \"$trimmed\""
+        }
+    }
+
+    fun openPlaylist(playlist: Playlist) {
+        _selectedPlaylist.value = playlist
+        if (playlist.tracks.isNotEmpty()) {
+            _isLoadingPlaylist.value = false
+            return
+        }
+        viewModelScope.launch {
+            _isLoadingPlaylist.value = true
+            try {
+                val isLocalOrSaved = playlist.source == AudioSourceType.LOCAL_FLAC ||
+                    savedPlaylists.value.any { it.id == playlist.id }
+                val loaded = if (isLocalOrSaved) {
+                    playlistDao.observePlaylistTracks(playlist.id)
+                        .firstOrNull()
+                        .orEmpty()
+                        .map { it.toModel() }
+                } else {
+                    youTubeMusicClient.getPlaylistTracks(playlist.id)
+                }
+                if (_selectedPlaylist.value?.id == playlist.id) {
+                    _selectedPlaylist.value = playlist.copy(
+                        tracks = loaded,
+                        trackCount = loaded.size
+                    )
+                }
+            } finally {
+                _isLoadingPlaylist.value = false
+            }
+        }
+    }
+
+    fun closePlaylist() {
+        _selectedPlaylist.value = null
+        _isLoadingPlaylist.value = false
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: Track) {
+        viewModelScope.launch {
+            trackDao.upsert(TrackEntity.fromModel(track))
+            val existing = playlistDao.observePlaylistTracks(playlistId).firstOrNull().orEmpty()
+            if (existing.none { it.id == track.id }) {
+                playlistDao.upsertPlaylistTracks(
+                    listOf(PlaylistTrackCrossRef(playlistId, track.id, existing.size))
+                )
+            }
+            _selectedPlaylist.value?.let { current ->
+                if (current.id == playlistId && current.tracks.none { it.id == track.id }) {
+                    val updated = current.tracks + track
+                    _selectedPlaylist.value = current.copy(tracks = updated, trackCount = updated.size)
+                }
+            }
+            _statusMessage.value = "Added \"${track.title}\" to playlist"
         }
     }
 

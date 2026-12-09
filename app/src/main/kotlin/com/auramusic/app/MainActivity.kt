@@ -51,7 +51,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.auramusic.app.ui.PlaylistDetailScreen
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
@@ -128,6 +138,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingSpotifyClientId = savedInstanceState?.getString("pending_spotify_client_id")
         enableEdgeToEdge()
         requestMaxRefreshRate()
         handleIntent(intent)
@@ -141,12 +152,17 @@ class MainActivity : ComponentActivity() {
                         pendingSpotifyClientId = clientId
                         lifecycleScope.launch {
                             val uri = viewModel.buildSpotifyAuthUri(clientId)
-                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                         }
                     }
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingSpotifyClientId?.let { outState.putString("pending_spotify_client_id", it) }
     }
 
     private fun requestMaxRefreshRate() {
@@ -229,8 +245,14 @@ private fun AuraRootScreen(
     var showNowPlaying by remember { mutableStateOf(false) }
     var trackOptionsTarget by remember { mutableStateOf<Track?>(null) }
     var statsForNerdsTarget by remember { mutableStateOf<Track?>(null) }
+    var addToPlaylistTarget by remember { mutableStateOf<Track?>(null) }
     val artistPhotos by viewModel.artistPhotos.collectAsStateWithLifecycle()
     val spotifyPlaylists by viewModel.spotifyPlaylists.collectAsStateWithLifecycle()
+    val selectedPlaylist by viewModel.selectedPlaylist.collectAsStateWithLifecycle()
+    val isLoadingPlaylist by viewModel.isLoadingPlaylist.collectAsStateWithLifecycle()
+    val isAutomixing by viewModel.isAutomixing.collectAsStateWithLifecycle()
+    val automixPhaseLabel by viewModel.automixPhaseLabel.collectAsStateWithLifecycle()
+    val smartFadeEnabled by AuraSettingsDataStore.smartFade(context).collectAsStateWithLifecycle(initialValue = false)
     val hazeState = remember { HazeState() }
     val baseBg = AuraTheme.colors.background
     val appBackdrop = rememberLayerBackdrop {
@@ -255,19 +277,23 @@ private fun AuraRootScreen(
 
     // System Back navigation
     BackHandler(
-        enabled = statsForNerdsTarget != null ||
+        enabled = addToPlaylistTarget != null ||
+            statsForNerdsTarget != null ||
             trackOptionsTarget != null ||
             showNowPlaying ||
+            selectedPlaylist != null ||
             overlayScreen != OverlayScreen.NONE ||
             selectedTab != AuraNavTab.HOME
     ) {
         when {
+            addToPlaylistTarget != null -> addToPlaylistTarget = null
             statsForNerdsTarget != null -> statsForNerdsTarget = null
             trackOptionsTarget != null -> trackOptionsTarget = null
             showNowPlaying -> {
                 if (reduceMotion) showNowPlaying = false
                 else playerSheetMotion.close { showNowPlaying = false }
             }
+            selectedPlaylist != null -> viewModel.closePlaylist()
             overlayScreen != OverlayScreen.NONE -> overlayScreen = OverlayScreen.NONE
             selectedTab != AuraNavTab.HOME -> {
                 selectedTab = AuraNavTab.HOME
@@ -448,6 +474,14 @@ private fun AuraRootScreen(
                     onConnectSpotify = onLaunchSpotifyAuth,
                     onSyncSpotify = viewModel::syncSpotifyLibrary,
                     onDisconnectSpotify = viewModel::disconnectSpotify,
+                    onRescanLocal = {
+                        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            Manifest.permission.READ_MEDIA_AUDIO
+                        } else {
+                            Manifest.permission.READ_EXTERNAL_STORAGE
+                        }
+                        localAudioPermissionLauncher.launch(arrayOf(perm))
+                    },
                     bottomInsetPadding = bottomOverlayPadding
                 )
 
@@ -456,7 +490,6 @@ private fun AuraRootScreen(
                     recommendation = aiRecommendation,
                     isGenerating = isGeneratingAi,
                     currentTrackId = currentTrack?.id,
-                    hazeState = hazeState,
                     onBack = { overlayScreen = OverlayScreen.NONE },
                     onUpdateConfig = viewModel::updateAiConfig,
                     onGenerateMix = viewModel::generateAiRecommendations,
@@ -485,11 +518,7 @@ private fun AuraRootScreen(
                         onTrackMoreClick = { trackOptionsTarget = it },
                         onRefreshFeed = viewModel::refreshHomeFeed,
                         onLoadMore = viewModel::loadMoreHomeShelves,
-                        onPlaylistClick = { playlist ->
-                            if (playlist.tracks.isNotEmpty()) {
-                                viewModel.playTracks(playlist.tracks, 0)
-                            }
-                        },
+                        onPlaylistClick = viewModel::openPlaylist,
                         onOpenSettings = { overlayScreen = OverlayScreen.SETTINGS },
                         onUpdateUiConfig = { newCfg -> viewModel.updateUiCustomization { newCfg } },
                         onPickAvatarPhoto = {
@@ -549,18 +578,18 @@ private fun AuraRootScreen(
                                 )
                                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Sing, hum, or speak a song name")
                             }
-                            runCatching { echoFindLauncher.launch(speechIntent) }
+                            runCatching { echoFindLauncher.launch(speechIntent) }.onFailure {
+                                motionScope.launch {
+                                    snackbarHostState.showSnackbar("Voice search unavailable on this device")
+                                }
+                            }
                         },
                         onMoodClick = { mood ->
                             viewModel.updateSearchQuery("$mood music")
                             viewModel.executeSearch("$mood music")
                             selectedTab = AuraNavTab.SEARCH
                         },
-                        onPlaylistClick = { playlist ->
-                            if (playlist.tracks.isNotEmpty()) {
-                                viewModel.playTracks(playlist.tracks, 0)
-                            }
-                        },
+                        onPlaylistClick = viewModel::openPlaylist,
                         bottomInsetPadding = bottomOverlayPadding,
                         onScrollDirectionChanged = { scrollingDown ->
                             if (uiConfig.collapsibleBottomBar) {
@@ -596,6 +625,7 @@ private fun AuraRootScreen(
                             )
                         },
                         onPlayTracks = viewModel::playTracks,
+                        onPlaylistClick = viewModel::openPlaylist,
                         onToggleLike = viewModel::toggleLike,
                         onTrackMoreClick = { trackOptionsTarget = it },
                         bottomInsetPadding = bottomOverlayPadding,
@@ -648,6 +678,7 @@ private fun AuraRootScreen(
                     isCollapsed = showCollapsedDock,
                     selectedTab = selectedTab,
                     onSelectTab = {
+                        viewModel.closePlaylist()
                         selectedTab = it
                         isBottomBarCollapsed = false
                     },
@@ -804,6 +835,9 @@ private fun AuraRootScreen(
                         playbackSpeed = playbackSpeed,
                         sleepTimerOption = sleepTimerOption,
                         isUpgradingQuality = isUpgradingQuality,
+                        isAutomixing = isAutomixing,
+                        automixPhaseLabel = automixPhaseLabel,
+                        smartFadeEnabled = smartFadeEnabled,
                         externalMotion = playerSheetMotion,
                         onDismiss = {
                             if (reduceMotion) {
@@ -824,12 +858,32 @@ private fun AuraRootScreen(
                         onPlayQueueTrack = { idx -> viewModel.playTracks(queue, idx) },
                         onMoveQueueItem = viewModel::moveQueueItem,
                         onMoreClick = { trackOptionsTarget = activeTrack },
+                        onQueueTrackMoreClick = { qTrack -> trackOptionsTarget = qTrack },
+                        onPlayNext = viewModel::playNext,
+                        onAddToQueue = viewModel::addToQueue,
+                        onShareTrack = viewModel::shareViaSongLink,
+                        onAddToPlaylist = { addToPlaylistTarget = it },
                         onSpeedChange = viewModel::setPlaybackSpeed,
                         onSleepTimerSelect = viewModel::setSleepTimer,
                         onTranslateLyrics = { viewModel.translateCurrentLyrics() },
                         onShowStatsForNerds = { statsForNerdsTarget = activeTrack }
                     )
                 }
+            }
+        }
+
+        selectedPlaylist?.let { activePlaylist ->
+            if (overlayScreen == OverlayScreen.NONE && !showNowPlaying) {
+                PlaylistDetailScreen(
+                    playlist = activePlaylist,
+                    isLoading = isLoadingPlaylist,
+                    currentTrackId = currentTrack?.id,
+                    onBack = viewModel::closePlaylist,
+                    onPlayTracks = viewModel::playTracks,
+                    onToggleLike = viewModel::toggleLike,
+                    onTrackMoreClick = { trackOptionsTarget = it },
+                    bottomInsetPadding = bottomOverlayPadding,
+                )
             }
         }
 
@@ -843,7 +897,41 @@ private fun AuraRootScreen(
                 onDownload = viewModel::downloadTrack,
                 onToggleLike = viewModel::toggleLike,
                 onShareSongLink = viewModel::shareViaSongLink,
+                onAddToPlaylist = { addToPlaylistTarget = it },
                 onShowStatsForNerds = { statsForNerdsTarget = it }
+            )
+        }
+
+        addToPlaylistTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { addToPlaylistTarget = null },
+                title = { Text("Add to Playlist") },
+                text = {
+                    if (playlists.isEmpty()) {
+                        Text("No playlists yet. Create one in Library first.")
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
+                            items(playlists, key = { it.id }) { pl ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.addTrackToPlaylist(pl.id, target)
+                                            addToPlaylistTarget = null
+                                        }
+                                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(pl.title, color = AuraTheme.colors.textPrimary)
+                                    Text("${pl.trackCount}", color = AuraTheme.colors.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { addToPlaylistTarget = null }) { Text("Close") }
+                },
             )
         }
 

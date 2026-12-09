@@ -1,6 +1,7 @@
 package com.auramusic.app.ui
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -15,10 +16,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +40,9 @@ fun GoogleAuthDialog(
     onDismiss: () -> Unit,
     onAuthenticated: (accountName: String, cookie: String) -> Unit
 ) {
+    var isLoading by remember { mutableStateOf(true) }
+    var delivered by remember { mutableStateOf(false) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -69,6 +78,13 @@ fun GoogleAuthDialog(
                     }
                 }
 
+                if (isLoading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = AuraTheme.colors.accent
+                    )
+                }
+
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
@@ -85,12 +101,20 @@ fun GoogleAuthDialog(
                             settings.allowUniversalAccessFromFileURLs = false
                             cookieManager.setAcceptThirdPartyCookies(this, true)
                             webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    super.onPageStarted(view, url, favicon)
+                                    isLoading = true
+                                }
+
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
+                                    isLoading = false
+                                    if (delivered) return
                                     val target = url ?: return
                                     if (target.startsWith("https://music.youtube.com")) {
                                         val cookie = cookieManager.getCookie("https://music.youtube.com").orEmpty()
                                         if (cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID=")) {
+                                            delivered = true
                                             cookieManager.flush()
                                             onAuthenticated("Google Account", cookie)
                                         }

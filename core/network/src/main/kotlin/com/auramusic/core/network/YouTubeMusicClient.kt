@@ -329,6 +329,20 @@ class YouTubeMusicClient @Inject constructor(
         }.awaitAll().filterNotNull()
     }
 
+    suspend fun getPlaylistTracks(browseId: String): List<Track> = withContext(Dispatchers.IO) {
+        if (browseId.isBlank()) return@withContext emptyList()
+        runCatching {
+            val body = buildContextBody(InnerTubeClient.WEB_REMIX) {
+                put("browseId", browseId)
+            }
+            val root = postInnerTube("browse", body, InnerTubeClient.WEB_REMIX)
+                ?: return@runCatching emptyList()
+            val items = mutableListOf<JsonObject>()
+            collectObjectsByKey(root, "musicResponsiveListItemRenderer", items)
+            deduplicateTracks(items.mapNotNull { parseResponsiveTrack(it) })
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun getUpNext(videoId: String): List<Track> = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext emptyList()
         val body = buildContextBody(InnerTubeClient.WEB_REMIX) {

@@ -1,5 +1,6 @@
 package com.auramusic.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.CheckCircleOutline
@@ -161,6 +163,10 @@ fun LibraryScreen(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
 
+    BackHandler(enabled = activeFolder != null) {
+        activeFolder = null
+    }
+
     val allSongs = remember(likedTracks, downloadedTracks, localTracks) {
         (likedTracks + downloadedTracks + localTracks).distinctBy { it.id }
     }
@@ -179,17 +185,40 @@ fun LibraryScreen(
         }
     }
 
-    val combinedPlaylists = remember(inAppSource, playlists, prebuiltPlaylists, spotifyPlaylists) {
+    val combinedPlaylists = remember(selectedChip, inAppSource, playlists, prebuiltPlaylists, spotifyPlaylists, allSongs) {
         val base = if (inAppSource) {
-            (playlists + prebuiltPlaylists).distinctBy { it.id }
+            val merged = (playlists + prebuiltPlaylists).distinctBy { it.id }
+            if (selectedChip == LibraryFilterChip.ALBUMS) {
+                val albumPlaylists = merged.filter { it.id.startsWith("MPRE") || it.id.startsWith("OLAK") }
+                val songAlbums = allSongs
+                    .filter { it.album.isNotBlank() }
+                    .groupBy { it.album.trim() }
+                    .map { (album, tracks) ->
+                        Playlist(
+                            id = "alb_grp_$album",
+                            title = album,
+                            artworkUrl = tracks.firstOrNull()?.artworkUrl,
+                            tracks = tracks
+                        )
+                    }
+                (albumPlaylists + songAlbums).distinctBy { it.id }
+            } else {
+                merged
+            }
         } else {
-            spotifyPlaylists.ifEmpty { prebuiltPlaylists }
+            val sp = spotifyPlaylists.distinctBy { it.id }
+            if (selectedChip == LibraryFilterChip.ALBUMS) {
+                sp.filter { it.id.startsWith("MPRE") || it.id.startsWith("OLAK") || it.description.contains("album", ignoreCase = true) }
+            } else {
+                sp
+            }
         }
         base
     }
 
     val sortedPlaylists = remember(combinedPlaylists, sortDescending) {
-        if (sortDescending) combinedPlaylists.reversed() else combinedPlaylists
+        val deduped = combinedPlaylists.distinctBy { it.id }
+        if (sortDescending) deduped.reversed() else deduped
     }
 
     val groupedArtists = remember(allSongs) {
@@ -285,30 +314,32 @@ fun LibraryScreen(
         }
 
         // "In App Library | Spotify" Squircle Toggle Pill
-        item(key = "lib_source_toggle", contentType = "toggle") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .clip(squirclePill)
-                    .background(AuraTheme.colors.surfaceCard)
-                    .border(1.dp, AuraTheme.colors.dividerSubtle, squirclePill)
-                    .padding(4.dp)
-            ) {
-                LibrarySourceTab(
-                    label = "In App Library",
-                    icon = Icons.Rounded.LibraryMusic,
-                    selected = inAppSource,
-                    onClick = { inAppSource = true },
-                    modifier = Modifier.weight(1f)
-                )
-                LibrarySourceTab(
-                    label = "Spotify",
-                    icon = Icons.Rounded.MusicNote,
-                    selected = !inAppSource,
-                    onClick = { inAppSource = false },
-                    modifier = Modifier.weight(1f)
-                )
+        if (selectedChip != LibraryFilterChip.SONGS && selectedChip != LibraryFilterChip.ARTISTS) {
+            item(key = "lib_source_toggle", contentType = "toggle") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .clip(squirclePill)
+                        .background(AuraTheme.colors.surfaceCard)
+                        .border(1.dp, AuraTheme.colors.dividerSubtle, squirclePill)
+                        .padding(4.dp)
+                ) {
+                    LibrarySourceTab(
+                        label = "In App Library",
+                        icon = Icons.Rounded.LibraryMusic,
+                        selected = inAppSource,
+                        onClick = { inAppSource = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    LibrarySourceTab(
+                        label = "Spotify",
+                        icon = Icons.Rounded.MusicNote,
+                        selected = !inAppSource,
+                        onClick = { inAppSource = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -514,7 +545,7 @@ fun LibraryScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.ArrowDropUp,
+                                            imageVector = if (sortDescending) Icons.Rounded.ArrowDropDown else Icons.Rounded.ArrowDropUp,
                                             contentDescription = "Sort",
                                             tint = AuraTheme.colors.textPrimary,
                                             modifier = Modifier.size(18.dp)
@@ -536,32 +567,60 @@ fun LibraryScreen(
                     }
 
                     // Adaptive Playlists & Prebuilt Albums Grid (2 cols phone, 3-4 cols tablet/landscape)
-                    itemsIndexed(
-                        items = playlistRows,
-                        key = { _, row -> "pl_row_${row.joinToString("_") { it.id }}" },
-                        contentType = { _, _ -> "playlist_row" }
-                    ) { _, row ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            row.forEach { playlist ->
-                                LibraryPlaylistGridCard(
-                                    playlist = playlist,
-                                    onClick = {
-                                        if (playlist.tracks.isNotEmpty()) {
-                                            onPlayTracks(playlist.tracks, 0)
-                                        } else {
-                                            onPlaylistClick(playlist)
-                                        }
+                    if (!inAppSource && sortedPlaylists.isEmpty()) {
+                        item(key = "lib_spotify_empty", contentType = "empty_state") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (accountsState.spotifyConnected) {
+                                        "No Spotify playlists synced yet."
+                                    } else {
+                                        "Connect Spotify in Settings to sync your playlists."
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AuraTheme.colors.textSecondary
+                                )
+                                NebulaButton(
+                                    label = "Open Settings",
+                                    containerColor = AuraTheme.colors.surfaceCardElevated,
+                                    contentColor = AuraTheme.colors.textPrimary,
+                                    onClick = onOpenSettings
                                 )
                             }
-                            repeat(playlistColumns - row.size) {
-                                Spacer(modifier = Modifier.weight(1f))
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = playlistRows,
+                            key = { rowIdx, row -> "pl_row_${rowIdx}_${row.joinToString("_") { it.id }}" },
+                            contentType = { _, _ -> "playlist_row" }
+                        ) { _, row ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                row.forEach { playlist ->
+                                    LibraryPlaylistGridCard(
+                                        playlist = playlist,
+                                        onClick = {
+                                            if (playlist.tracks.isNotEmpty()) {
+                                                onPlayTracks(playlist.tracks, 0)
+                                            } else {
+                                                onPlaylistClick(playlist)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat(playlistColumns - row.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -591,6 +650,7 @@ fun LibraryScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = newPlaylistName.isNotBlank(),
                     onClick = {
                         if (newPlaylistName.isNotBlank()) {
                             onCreatePlaylist(newPlaylistName)
@@ -599,7 +659,11 @@ fun LibraryScreen(
                         }
                     }
                 ) {
-                    Text("Create", color = AuraTheme.colors.accent, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Create",
+                        color = if (newPlaylistName.isNotBlank()) AuraTheme.colors.accent else AuraTheme.colors.textSecondary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {

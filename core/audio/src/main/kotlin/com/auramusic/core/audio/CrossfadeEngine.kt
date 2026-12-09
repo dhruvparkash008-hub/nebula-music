@@ -18,6 +18,7 @@ import com.auramusic.core.audio.automix.AutoMixManager
 import com.auramusic.core.audio.automix.TempoMatcher
 import com.auramusic.core.audio.automix.TransitionPlan
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -28,6 +29,7 @@ import kotlin.math.sin
  * Coordinates [AutoMixManager] offline DSP analysis, [TempoMatcher] pitch-preserving tempo lock,
  * real-time SVF bass-swap filtering, and equal-power (`cos`/`sin`) dual-deck crossfading.
  */
+@Singleton
 class CrossfadeEngine @Inject constructor(
     private val autoMixManager: AutoMixManager
 ) {

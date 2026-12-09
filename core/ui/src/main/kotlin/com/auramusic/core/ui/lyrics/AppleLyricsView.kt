@@ -1,8 +1,14 @@
 package com.auramusic.core.ui.lyrics
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -263,7 +269,9 @@ private fun LyricLineItem(
             !isSynced -> 0.88f
             isActive -> 1.0f
             disableBlur -> 0.65f
-            else -> 0.35f
+            distanceFromActive == 0 -> 1.0f
+            distanceFromActive == 1 -> 0.52f
+            else -> 0.28f
         },
         animationSpec = tween(durationMillis = 280),
         label = "LyricLineAlpha"
@@ -305,7 +313,34 @@ private fun LyricLineItem(
         )
         .padding(end = 24.dp)
 
-    if (isActive && isWordSynced && line.words.isNotEmpty() && !line.isInstrumental) {
+    if (line.isInstrumental && isActive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "InstrumentalDots")
+        val dotAlphas = List(3) { dotIdx ->
+            infiniteTransition.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 660, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                    initialStartOffset = StartOffset(dotIdx * 220)
+                ),
+                label = "InstrumentalDot_$dotIdx"
+            )
+        }
+        Row(
+            modifier = lineModifier,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            dotAlphas.forEach { dotAlpha ->
+                Text(
+                    text = "•",
+                    style = baseTextStyle,
+                    color = textColor.copy(alpha = dotAlpha.value)
+                )
+            }
+        }
+    } else if (isActive && isWordSynced && line.words.isNotEmpty() && !line.isInstrumental) {
         val annotated = remember(line.words, currentPositionMs, textColor) {
             buildAnnotatedString {
                 line.words.forEachIndexed { idx, word ->
@@ -323,12 +358,12 @@ private fun LyricLineItem(
                     withStyle(
                         SpanStyle(
                             color = wordColor,
-                            fontWeight = if (easedProgress > 0.35f) FontWeight.Bold else FontWeight.SemiBold,
+                            fontWeight = if (isCurrentlySinging || easedProgress > 0.35f) FontWeight.Bold else FontWeight.SemiBold,
                             shadow = if (isCurrentlySinging) {
                                 Shadow(
-                                    color = textColor.copy(alpha = 0.55f),
+                                    color = textColor.copy(alpha = 0.65f),
                                     offset = Offset.Zero,
-                                    blurRadius = 20f
+                                    blurRadius = 22f
                                 )
                             } else {
                                 null
