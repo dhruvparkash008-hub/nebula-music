@@ -215,8 +215,8 @@ private fun buildColorScheme(colors: AuraColors): ColorScheme {
 }
 
 object AuraTypographyTokens {
-    val DisplayFont = FontFamily.SansSerif
-    val BodyFont = FontFamily.SansSerif
+    val DisplayFont = AuraFonts.SfProDisplay
+    val BodyFont = AuraFonts.SfProDisplay
 
     val TabularTimestamp = TextStyle(
         fontFamily = BodyFont,
@@ -334,6 +334,13 @@ val AuraTypography = Typography(
 )
 
 object AuraFonts {
+    val SfProDisplay = FontFamily(
+        Font(R.font.sf_pro_display_regular, FontWeight.Normal),
+        Font(R.font.sf_pro_display_medium, FontWeight.Medium),
+        Font(R.font.sf_pro_display_semibold, FontWeight.SemiBold),
+        Font(R.font.sf_pro_display_bold, FontWeight.Bold),
+        Font(R.font.sf_pro_display_heavy, FontWeight.ExtraBold)
+    )
     val Outfit = FontFamily(Font(R.font.outfit_bold, FontWeight.Bold))
     val Jakarta = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
     val InstrumentSerif = FontFamily(Font(R.font.instrument_serif, FontWeight.Normal))
@@ -343,7 +350,7 @@ object AuraFonts {
 
 fun buildAuraTypography(fontPreset: AuraFontPreset): Typography {
     val (displayFamily, bodyFamily, extraTracking) = when (fontPreset) {
-        AuraFontPreset.SYSTEM_DEFAULT -> Triple(AuraFonts.Outfit, AuraFonts.Jakarta, -0.15f)
+        AuraFontPreset.SYSTEM_DEFAULT -> Triple(AuraFonts.SfProDisplay, AuraFonts.SfProDisplay, -0.15f)
         AuraFontPreset.MODERN_SANS -> Triple(AuraFonts.Jakarta, AuraFonts.Jakarta, 0f)
         AuraFontPreset.EDITORIAL_SERIF -> Triple(AuraFonts.InstrumentSerif, AuraFonts.Jakarta, 0.15f)
         AuraFontPreset.TECH_MONO -> Triple(AuraFonts.JetBrainsMono, AuraFonts.JetBrainsMono, -0.25f)

@@ -584,14 +584,6 @@ fun FloatingGlassBottomBar(
                             .let { base ->
                                 if (navBarGlassEnabled && indicatorBrush != null && indicatorBorderBrush != null) {
                                     base
-                                        .echoLiquidGlass(
-                                            shape = DockInsetIndicatorShape,
-                                            tintColor = Color.White.copy(alpha = 0.14f),
-                                            blurRadiusDp = 4f,
-                                            surfaceOpacity = 0.16f,
-                                            component = GlassComponent.NAV_BAR,
-                                            interactiveScale = dragLiftScaleState.value
-                                        )
                                         .background(indicatorBrush)
                                         .border(0.75.dp, indicatorBorderBrush, DockInsetIndicatorShape)
                                 } else {

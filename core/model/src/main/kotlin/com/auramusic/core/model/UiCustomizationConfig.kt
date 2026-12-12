@@ -35,7 +35,7 @@ enum class ArtworkStyle(val displayName: String) {
 }
 
 enum class AuraFontPreset(val displayName: String) {
-    SYSTEM_DEFAULT("Outfit + Jakarta"),
+    SYSTEM_DEFAULT("SF Pro Display"),
     MODERN_SANS("Plus Jakarta Sans"),
     EDITORIAL_SERIF("Instrument Serif"),
     TECH_MONO("JetBrains Mono"),

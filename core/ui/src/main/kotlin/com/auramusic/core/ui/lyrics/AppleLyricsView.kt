@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -281,7 +282,7 @@ private fun LyricLineItem(
     onClick: () -> Unit
 ) {
     val scaleState = animateFloatAsState(
-        targetValue = if (isActive) 1.12f else 1.0f,
+        targetValue = if (isActive) 1.05f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -293,26 +294,36 @@ private fun LyricLineItem(
         targetValue = when {
             !isSynced -> 0.88f
             isActive -> 1.0f
-            disableBlur -> 0.65f
+            disableBlur -> 0.58f
             distanceFromActive == 0 -> 1.0f
-            distanceFromActive == 1 -> 0.48f
-            else -> 0.25f
+            distanceFromActive == 1 -> 0.50f
+            else -> 0.28f
         },
         animationSpec = tween(durationMillis = 280),
         label = "LyricLineAlpha"
     )
 
+    val blurPx by animateFloatAsState(
+        targetValue = when {
+            !isSynced || isActive || disableBlur -> 0f
+            distanceFromActive == 1 -> 3.5f
+            else -> 6.5f
+        },
+        animationSpec = tween(durationMillis = 300),
+        label = "LyricLineBlur"
+    )
+
     val baseTextStyle = MaterialTheme.typography.headlineMedium.copy(
-        fontSize = 30.sp,
-        lineHeight = 38.sp,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp,
+        letterSpacing = (-0.5).sp,
         textAlign = TextAlign.Start,
         shadow = if (isActive) {
             Shadow(
-                color = textColor.copy(alpha = 0.36f),
+                color = textColor.copy(alpha = 0.28f),
                 offset = Offset.Zero,
-                blurRadius = 18f
+                blurRadius = 20f
             )
         } else {
             null
@@ -331,13 +342,18 @@ private fun LyricLineItem(
             scaleY = s
             transformOrigin = TransformOrigin(0f, 0.5f)
             alpha = alphaState.value
+            if (blurPx > 0.5f && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                renderEffect = android.graphics.RenderEffect
+                    .createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.DECAL)
+                    .asComposeRenderEffect()
+            }
         }
         .clickable(
             interactionSource = interactionSource,
             indication = null,
             onClick = onClick
         )
-        .padding(end = 24.dp)
+        .padding(end = 12.dp)
 
     if (line.isInstrumental && isActive) {
         val infiniteTransition = rememberInfiniteTransition(label = "InstrumentalDots")

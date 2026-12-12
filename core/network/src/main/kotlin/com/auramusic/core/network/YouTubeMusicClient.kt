@@ -830,17 +830,27 @@ class YouTubeMusicClient @Inject constructor(
             ?.takeIf { it.isNotBlank() }
             ?: return null
 
-        val secondaryRuns = flexColumns.getOrNull(1)?.jsonObject
-            ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
-            ?.get("text")?.jsonObject
-            ?.get("runs")?.jsonArray
-            ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
-            ?.filter { it != " • " && it != " & " && it.isNotBlank() }
-            ?: emptyList()
+        val ignoredMeta = setOf("song", "video", "single", "ep", "album", "playlist", "artist", "podcast", "episode", "•", "&", ",", "|")
+        val rawRuns = (1..2).flatMap { colIdx ->
+            flexColumns.getOrNull(colIdx)?.jsonObject
+                ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
+                ?.get("text")?.jsonObject
+                ?.get("runs")?.jsonArray
+                ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull?.trim() }
+                ?: emptyList()
+        }
+        val secondaryRuns = rawRuns.filter { run ->
+            val lower = run.lowercase()
+            run.isNotBlank() &&
+                lower !in ignoredMeta &&
+                !lower.endsWith(" views") &&
+                !lower.endsWith(" plays")
+        }
 
-        val artist = secondaryRuns.firstOrNull() ?: "Unknown Artist"
-        val durationText = secondaryRuns.lastOrNull { it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
-        val album = secondaryRuns.getOrNull(1)?.takeIf { it != durationText } ?: ""
+        val artist = secondaryRuns.firstOrNull { !it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
+            ?: "Unknown Artist"
+        val durationText = rawRuns.lastOrNull { it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
+        val album = secondaryRuns.drop(1).firstOrNull { !it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) } ?: ""
         val durationMs = durationText?.let { parseDurationMs(it) } ?: 0L
         val artworkUrl = extractThumbnailUrl(obj["thumbnail"])
 

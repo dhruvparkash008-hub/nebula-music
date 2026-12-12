@@ -62,9 +62,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import com.auramusic.app.ui.ArtistDetailScreen
 import com.auramusic.app.ui.PlaylistDetailScreen
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -265,6 +268,7 @@ private fun AuraRootScreen(
     val isLoadingArtist by viewModel.isLoadingArtist.collectAsStateWithLifecycle()
     val isAutomixing by viewModel.isAutomixing.collectAsStateWithLifecycle()
     val automixPhaseLabel by viewModel.automixPhaseLabel.collectAsStateWithLifecycle()
+    val errorDialog by viewModel.errorDialogMessage.collectAsStateWithLifecycle()
     val smartFadeEnabled by AuraSettingsDataStore.smartFade(context).collectAsStateWithLifecycle(initialValue = false)
     val hazeState = remember { HazeState() }
     val baseBg = AuraTheme.colors.background
@@ -962,13 +966,45 @@ private fun AuraRootScreen(
         }
 
         addToPlaylistTarget?.let { target ->
-            AlertDialog(
+            var quickPlaylistName by remember { mutableStateOf("") }
+            ModalBottomSheet(
                 onDismissRequest = { addToPlaylistTarget = null },
-                title = { Text("Add to Playlist") },
-                text = {
-                    if (playlists.isEmpty()) {
-                        Text("No playlists yet. Create one in Library first.")
-                    } else {
+                containerColor = AuraTheme.colors.surfaceCard,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Add to Playlist",
+                        style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                        color = AuraTheme.colors.textPrimary,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = quickPlaylistName,
+                            onValueChange = { quickPlaylistName = it },
+                            placeholder = { Text("New playlist name") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            enabled = quickPlaylistName.isNotBlank(),
+                            onClick = {
+                                viewModel.createPlaylist(quickPlaylistName, initialTrack = target)
+                                addToPlaylistTarget = null
+                            }
+                        ) { Text("Create & Add") }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (playlists.isNotEmpty()) {
                         LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
                             items(playlists, key = { it.id }) { pl ->
                                 Row(
@@ -987,9 +1023,18 @@ private fun AuraRootScreen(
                             }
                         }
                     }
-                },
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+
+        errorDialog?.let { (errTitle, errDetail) ->
+            AlertDialog(
+                onDismissRequest = viewModel::clearErrorDialog,
+                title = { Text(errTitle) },
+                text = { Text(errDetail, color = AuraTheme.colors.textSecondary) },
                 confirmButton = {
-                    TextButton(onClick = { addToPlaylistTarget = null }) { Text("Close") }
+                    TextButton(onClick = viewModel::clearErrorDialog) { Text("OK") }
                 },
             )
         }

@@ -65,7 +65,7 @@ class OfflineDownloadManager @Inject constructor(
 
         workManager.enqueueUniqueWork(
             uniqueWorkName(track.id),
-            ExistingWorkPolicy.KEEP,
+            ExistingWorkPolicy.REPLACE,
             request
         )
     }

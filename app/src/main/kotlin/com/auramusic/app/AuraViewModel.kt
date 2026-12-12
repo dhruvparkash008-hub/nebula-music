@@ -236,6 +236,13 @@ class AuraViewModel @Inject constructor(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _errorDialogMessage = MutableStateFlow<Pair<String, String>?>(null)
+    val errorDialogMessage: StateFlow<Pair<String, String>?> = _errorDialogMessage.asStateFlow()
+
+    fun clearErrorDialog() {
+        _errorDialogMessage.value = null
+    }
+
     private val _isUpgradingQuality = MutableStateFlow(false)
     val isUpgradingQuality: StateFlow<Boolean> = _isUpgradingQuality.asStateFlow()
 
@@ -480,17 +487,33 @@ class AuraViewModel @Inject constructor(
     fun upgradeTrackQuality(track: Track) {
         viewModelScope.launch {
             _isUpgradingQuality.value = true
-            val lossless = runCatching { streamResolver.resolveLosslessOnly(track) }.getOrNull()
-            if (lossless != null) {
-                if (currentTrack.value?.id == track.id) {
-                    playbackController.hotSwapToDirectStream(track, lossless)
+            runCatching {
+                val lossless = runCatching { streamResolver.resolveLosslessOnly(track) }.getOrNull()
+                if (lossless != null) {
+                    if (currentTrack.value?.id == track.id) {
+                        playbackController.hotSwapToDirectStream(track, lossless)
+                    } else {
+                        playTracks(listOf(track), 0)
+                        playbackController.hotSwapToDirectStream(track, lossless)
+                    }
+                    _statusMessage.value = "Upgraded to ${lossless.codec} (${lossless.sampleRateHz / 1000}kHz)"
                 } else {
-                    playTracks(listOf(track), 0)
-                    playbackController.hotSwapToDirectStream(track, lossless)
+                    val hiStream = streamResolver.resolveStream(track, AudioQuality.HI_RES_LOSSLESS)
+                    if (hiStream.isLossless || hiStream.bitrateKbps > track.bitrateKbps) {
+                        if (currentTrack.value?.id == track.id) {
+                            playbackController.hotSwapToDirectStream(track, hiStream)
+                        } else {
+                            playTracks(listOf(track), 0)
+                            playbackController.hotSwapToDirectStream(track, hiStream)
+                        }
+                        _statusMessage.value = "Upgraded to ${hiStream.codec} (${hiStream.bitrateKbps} kbps)"
+                    } else {
+                        _errorDialogMessage.value = "Lossless Unavailable" to
+                            "No external FLAC/Hi-Res provider is configured for \"${track.title}\". You can add a custom lossless endpoint in Settings -> Audio Quality -> Sources."
+                    }
                 }
-                _statusMessage.value = "Upgraded to ${lossless.codec} (${lossless.sampleRateHz / 1000}kHz)"
-            } else {
-                _statusMessage.value = "No lossless source found — playing best Opus/AAC"
+            }.onFailure { err ->
+                _errorDialogMessage.value = "Quality Upgrade Failed" to (err.message ?: "Unknown stream resolution error")
             }
             _isUpgradingQuality.value = false
         }
@@ -641,26 +664,34 @@ class AuraViewModel @Inject constructor(
 
     fun addTrackToPlaylist(playlistId: String, track: Track) {
         viewModelScope.launch {
-            trackDao.upsert(TrackEntity.fromModel(track))
-            val existing = playlistDao.observePlaylistTracks(playlistId).firstOrNull().orEmpty()
-            if (existing.none { it.id == track.id }) {
-                playlistDao.upsertPlaylistTracks(
-                    listOf(PlaylistTrackCrossRef(playlistId, track.id, existing.size))
-                )
-            }
-            _selectedPlaylist.value?.let { current ->
-                if (current.id == playlistId && current.tracks.none { it.id == track.id }) {
-                    val updated = current.tracks + track
-                    _selectedPlaylist.value = current.copy(tracks = updated, trackCount = updated.size)
+            runCatching {
+                trackDao.upsert(TrackEntity.fromModel(track))
+                val existing = playlistDao.observePlaylistTracks(playlistId).firstOrNull().orEmpty()
+                if (existing.none { it.id == track.id }) {
+                    playlistDao.upsertPlaylistTracks(
+                        listOf(PlaylistTrackCrossRef(playlistId, track.id, existing.size))
+                    )
                 }
+                _selectedPlaylist.value?.let { current ->
+                    if (current.id == playlistId && current.tracks.none { it.id == track.id }) {
+                        val updated = current.tracks + track
+                        _selectedPlaylist.value = current.copy(tracks = updated, trackCount = updated.size)
+                    }
+                }
+                _statusMessage.value = "Added \"${track.title}\" to playlist"
+            }.onFailure { err ->
+                _errorDialogMessage.value = "Could Not Add to Playlist" to (err.message ?: "Database error while saving track.")
             }
-            _statusMessage.value = "Added \"${track.title}\" to playlist"
         }
     }
 
     fun downloadTrack(track: Track) {
-        offlineDownloadManager.enqueueDownload(track)
-        _statusMessage.value = "Queued offline download: ${track.title}"
+        runCatching {
+            offlineDownloadManager.enqueueDownload(track)
+            _statusMessage.value = "Downloading: ${track.title}"
+        }.onFailure { err ->
+            _errorDialogMessage.value = "Download Failed" to (err.message ?: "Could not queue offline download.")
+        }
     }
 
     fun scanLocalMusic() {
