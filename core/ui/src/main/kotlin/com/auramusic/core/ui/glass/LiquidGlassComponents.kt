@@ -581,8 +581,8 @@ fun GlassDialog(
                 .echoLiquidGlass(
                     shape = RoundedCornerShape(28.dp),
                     applyEdgeEffects = true,
-                    blurRadiusDp = 22f,
-                    surfaceOpacity = 0.55f,
+                    blurRadiusDp = 24f,
+                    surfaceOpacity = 0.34f,
                     tintColor = Color(0xFF151924)
                 )
                 .clip(RoundedCornerShape(28.dp))

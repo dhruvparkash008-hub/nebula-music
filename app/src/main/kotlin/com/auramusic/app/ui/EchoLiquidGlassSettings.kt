@@ -146,6 +146,15 @@ fun EchoLiquidGlassSettingsScreen(
                 },
                 onClick = { scope.launch { AuraSettingsDataStore.setLiquidGlass(context, !liquidGlassEnabled) } },
             )
+            EchoInsetDivider()
+            SettingsRow(
+                icon = Icons.Rounded.Palette,
+                title = "Open Liquid Glass Showcase Demo",
+                subtitle = "Preview all 21 refractive glass controls over your photo",
+                onClick = {
+                    context.startActivity(android.content.Intent(context, LiquidGlassDemoActivity::class.java))
+                },
+            )
         }
 
         // 2. Navigation Bar Style

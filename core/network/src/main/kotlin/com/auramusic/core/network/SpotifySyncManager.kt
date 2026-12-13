@@ -397,6 +397,14 @@ class SpotifySyncManager @Inject constructor(
                 val diffSec = abs(targetDurationMs - candidate.durationMs) / 1000.0
                 score += (10.0 - (diffSec / 2.0)).coerceAtLeast(-15.0)
             }
+            val lowerTarget = targetTitle.lowercase()
+            val lowerCand = candidate.title.lowercase()
+            for (mod in listOf("live", "cover", "remix", "slowed", "reverb", "karaoke", "instrumental", "nightcore", "sped up", "8d", "mashup")) {
+                val candHas = lowerCand.contains(mod)
+                val targetHas = lowerTarget.contains(mod)
+                if (candHas && !targetHas) score -= 35.0
+                else if (candHas && targetHas) score += 15.0
+            }
             score
         }
     }

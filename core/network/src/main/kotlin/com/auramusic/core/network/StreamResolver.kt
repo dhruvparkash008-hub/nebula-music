@@ -204,9 +204,9 @@ class StreamResolverImpl @Inject constructor(
             quality == AudioQuality.HI_RES_LOSSLESS ||
             track.sourceType == AudioSourceType.LOSSLESS_PROVIDER
         ) {
-            // Fast < 1s race: if a lossless addon responds within 750ms, start in FLAC immediately;
-            // otherwise start playing Opus/AAC right away and let background upgrade hot-swap to FLAC.
-            val fastLossless = withTimeoutOrNull(750L) {
+            // Fast race: give lossless addons up to 1.8s on initial play; otherwise start
+            // Opus/AAC right away and let background upgrade hot-swap to FLAC.
+            val fastLossless = withTimeoutOrNull(1800L) {
                 resolveLosslessOnly(track, quality)
             }
             if (fastLossless != null) return fastLossless
@@ -398,7 +398,14 @@ class StreamResolverImpl @Inject constructor(
     private suspend fun findVideoIdFallback(track: Track): String? {
         val query = "${track.title} ${track.artist}".trim()
         if (query.isBlank()) return null
-        return ytClient.searchTracks(query).firstOrNull()?.videoId
+        val candidates = ytClient.searchTracks(query)
+        return ytClient.pickBestTrackMatch(
+            targetTitle = track.title,
+            targetArtist = track.artist,
+            targetAlbum = track.album,
+            targetDurationMs = track.durationMs,
+            candidates = candidates
+        )?.videoId
     }
 
     private fun orderNewPipeStreams(

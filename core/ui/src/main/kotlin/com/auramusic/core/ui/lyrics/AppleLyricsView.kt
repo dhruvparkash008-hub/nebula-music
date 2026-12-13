@@ -118,7 +118,7 @@ fun AppleLyricsView(
     val echoGlass = LocalEchoGlassSettings.current
     val glassTextColor = echoGlass.resolvedTextColor(auraColors.textPrimary)
 
-    var isUserScrolling by remember { mutableStateOf(false) }
+    var isUserScrolling by remember(lyrics.trackId) { mutableStateOf(false) }
     var syncOffsetMs by remember(lyrics.trackId) {
         mutableLongStateOf(trackSyncOffsetsMs[lyrics.trackId] ?: 0L)
     }
@@ -449,40 +449,57 @@ private fun LyricLineItem(
                 )
             }
         }
-    } else if (isActive && !line.isInstrumental) {
-        val sweepCharPos = remember(line, displayContent, isWordSynced, currentPositionMs) {
-            if (isWordSynced && line.words.isNotEmpty()) {
-                var searchOffset = 0
-                var posChars = 0f
-                for (word in line.words) {
-                    val foundIdx = displayContent.indexOf(word.text, searchOffset)
-                    val wordStart = if (foundIdx >= 0) foundIdx else searchOffset
-                    val wordEnd = (wordStart + word.text.length).coerceAtMost(displayContent.length)
-                    searchOffset = wordEnd
-                    when {
-                        currentPositionMs >= word.endTimeMs -> {
-                            posChars = wordEnd.toFloat()
-                        }
-                        currentPositionMs > word.startTimeMs -> {
-                            val dur = (word.endTimeMs - word.startTimeMs).coerceAtLeast(1L)
-                            val frac = ((currentPositionMs - word.startTimeMs).toFloat() / dur).coerceIn(0f, 1f)
-                            posChars = wordStart + (wordEnd - wordStart) * frac
-                            break
-                        }
-                        else -> break
+    } else if (isActive && isWordSynced && line.words.isNotEmpty() && !line.isInstrumental) {
+        val annotated = remember(line.words, currentPositionMs, textColor) {
+            buildAnnotatedString {
+                line.words.forEachIndexed { idx, word ->
+                    val wordDuration = (word.endTimeMs - word.startTimeMs).coerceAtLeast(1L)
+                    val rawProgress = ((currentPositionMs - word.startTimeMs).toFloat() / wordDuration)
+                        .coerceIn(0f, 1f)
+                    // v2.1.0 Apple/GSAP cubic ease-out curve for crisp word-by-word illumination
+                    val easedProgress = 1f - (1f - rawProgress) * (1f - rawProgress) * (1f - rawProgress)
+                    val wordColor = lerp(
+                        start = textColor.copy(alpha = 0.36f),
+                        stop = textColor,
+                        fraction = easedProgress
+                    )
+                    val isCurrentlySinging = rawProgress in 0.01f..0.99f
+                    withStyle(
+                        SpanStyle(
+                            color = wordColor,
+                            fontWeight = if (easedProgress > 0.35f) FontWeight.ExtraBold else FontWeight.Bold,
+                            shadow = if (isCurrentlySinging) {
+                                Shadow(
+                                    color = textColor.copy(alpha = 0.55f),
+                                    offset = Offset.Zero,
+                                    blurRadius = 20f
+                                )
+                            } else {
+                                null
+                            }
+                        )
+                    ) {
+                        append(word.text)
+                    }
+                    if (idx < line.words.lastIndex && !word.text.endsWith(" ")) {
+                        append(" ")
                     }
                 }
-                posChars
-            } else {
-                val dur = if (line.endTimeMs > line.startTimeMs) {
-                    line.endTimeMs - line.startTimeMs
-                } else {
-                    3000L
-                }
-                ((currentPositionMs - line.startTimeMs).toFloat() / dur).coerceIn(0f, 1f) * displayContent.length
             }
         }
 
+        Text(
+            text = annotated,
+            style = baseTextStyle,
+            modifier = lineModifier
+        )
+    } else if (isActive && !line.isInstrumental) {
+        val dur = if (line.endTimeMs > line.startTimeMs) {
+            line.endTimeMs - line.startTimeMs
+        } else {
+            3000L
+        }
+        val sweepCharPos = ((currentPositionMs - line.startTimeMs).toFloat() / dur).coerceIn(0f, 1f) * displayContent.length
         val annotated = remember(displayContent, sweepCharPos, textColor) {
             buildAnnotatedString {
                 for (i in displayContent.indices) {

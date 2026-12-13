@@ -46,6 +46,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.LiquidGlassDemoActivity"
+            android:exported="true"
+            android:label="Liquid Glass Demo" />
+
         <service
             android:name="com.auramusic.core.audio.service.AuraPlaybackService"
             android:exported="true"

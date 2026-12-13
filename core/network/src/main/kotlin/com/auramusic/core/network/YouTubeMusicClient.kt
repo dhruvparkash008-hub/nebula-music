@@ -167,7 +167,7 @@ class YouTubeMusicClient @Inject constructor(
         }
         val songRoot = postInnerTube("search", songBody, InnerTubeClient.WEB_REMIX)
         val songTracks = songRoot?.let { extractSearchTracks(it) }.orEmpty()
-        if (songTracks.isNotEmpty()) return@withContext songTracks
+        if (songTracks.isNotEmpty()) return@withContext rankTracksForQuery(trimmed, songTracks)
 
         // Fallback to unfiltered search when song-scoped params return empty
         val generalBody = buildContextBody(InnerTubeClient.WEB_REMIX) {
@@ -175,7 +175,7 @@ class YouTubeMusicClient @Inject constructor(
         }
         val generalRoot = postInnerTube("search", generalBody, InnerTubeClient.WEB_REMIX)
             ?: return@withContext emptyList()
-        extractSearchTracks(generalRoot)
+        rankTracksForQuery(trimmed, extractSearchTracks(generalRoot))
     }
 
     suspend fun searchCategorized(query: String): CategorizedSearchResult = withContext(Dispatchers.IO) {
@@ -357,6 +357,95 @@ class YouTubeMusicClient @Inject constructor(
             }
         }
         return result
+    }
+
+    fun rankTracksForQuery(query: String, candidates: List<Track>): List<Track> {
+        if (candidates.size <= 1) return candidates
+        val lowerQuery = query.lowercase()
+        val modifierPenalties = listOf(
+            "live", "cover", "remix", "slowed", "reverb", "karaoke",
+            "instrumental", "nightcore", "sped up", "8d", "mashup",
+            "acoustic", "unplugged", "lyric video", "official video"
+        )
+        return candidates.sortedByDescending { track ->
+            var score = 0
+            val lowerTitle = track.title.lowercase()
+            for (mod in modifierPenalties) {
+                val candHas = lowerTitle.contains(mod)
+                val queryHas = lowerQuery.contains(mod)
+                if (candHas && !queryHas) {
+                    score -= if (mod in setOf("live", "cover", "remix", "karaoke", "slowed", "reverb", "8d", "nightcore", "sped up", "mashup")) 35 else 15
+                } else if (candHas && queryHas) {
+                    score += 15
+                }
+            }
+            if (track.durationMs > 0L) score += 5
+            score
+        }
+    }
+
+    fun pickBestTrackMatch(
+        targetTitle: String,
+        targetArtist: String,
+        targetAlbum: String = "",
+        targetDurationMs: Long = 0L,
+        candidates: List<Track>
+    ): Track? {
+        if (candidates.isEmpty()) return null
+        val normTitle = normalizeForDedup(targetTitle)
+        val normArtist = normalizeForDedup(targetArtist)
+        val normAlbum = normalizeForDedup(targetAlbum)
+        val lowerTarget = targetTitle.lowercase()
+        val modifiers = listOf(
+            "live", "cover", "remix", "slowed", "reverb", "karaoke",
+            "instrumental", "nightcore", "sped up", "8d", "mashup",
+            "acoustic", "unplugged", "lyric video", "official video"
+        )
+
+        return candidates.maxByOrNull { cand ->
+            var score = 0.0
+            val candTitle = normalizeForDedup(cand.title)
+            val candArtist = normalizeForDedup(cand.artist)
+            val candAlbum = normalizeForDedup(cand.album)
+
+            if (candTitle == normTitle) score += 60.0
+            else if (candTitle.contains(normTitle) || normTitle.contains(candTitle)) score += 35.0
+            else {
+                val a = normTitle.split(" ").filter { it.isNotBlank() }.toSet()
+                val b = candTitle.split(" ").filter { it.isNotBlank() }.toSet()
+                if (a.isNotEmpty() && b.isNotEmpty()) {
+                    score += (a.intersect(b).size.toDouble() / maxOf(a.size, b.size)) * 35.0
+                }
+            }
+
+            if (normArtist.isNotEmpty()) {
+                if (candArtist == normArtist) score += 30.0
+                else if (candArtist.contains(normArtist) || normArtist.contains(candArtist)) score += 20.0
+            }
+
+            if (normAlbum.isNotEmpty() && candAlbum.isNotEmpty()) {
+                if (candAlbum == normAlbum || candAlbum.contains(normAlbum) || normAlbum.contains(candAlbum)) {
+                    score += 8.0
+                }
+            }
+
+            if (targetDurationMs > 0L && cand.durationMs > 0L) {
+                val diffSec = kotlin.math.abs(targetDurationMs - cand.durationMs) / 1000.0
+                score += (12.0 - (diffSec / 2.0)).coerceAtLeast(-20.0)
+            }
+
+            val lowerCand = cand.title.lowercase()
+            for (mod in modifiers) {
+                val candHas = lowerCand.contains(mod)
+                val targetHas = lowerTarget.contains(mod)
+                if (candHas && !targetHas) {
+                    score -= if (mod in setOf("live", "cover", "remix", "karaoke", "slowed", "reverb", "8d", "nightcore", "sped up", "mashup")) 35.0 else 15.0
+                } else if (candHas && targetHas) {
+                    score += 15.0
+                }
+            }
+            score
+        }
     }
 
     private fun normalizeForDedup(raw: String): String {
@@ -988,7 +1077,8 @@ class YouTubeMusicClient @Inject constructor(
             if (linkedArtists.isNotEmpty()) {
                 return linkedArtists.distinct().joinToString(", ")
             }
-            // Fallback to unlinked text runs, excluding runs explicitly linked to albums/playlists
+            // Fallback to unlinked text runs before any metadata bullet ("•" / "|") after media-type prefix,
+            // excluding runs explicitly linked to albums/playlists
             val unlinkedNonAlbumRuns = runs.mapNotNull { runEl ->
                 val runObj = runEl as? JsonObject ?: return@mapNotNull null
                 val browseEndpoint = runObj["navigationEndpoint"]?.jsonObject
@@ -1008,12 +1098,7 @@ class YouTubeMusicClient @Inject constructor(
                 if (isAlbumOrPlaylist) return@mapNotNull null
                 runObj["text"]?.jsonPrimitive?.contentOrNull?.trim()
             }
-            val cleaned = cleanMetadataRuns(unlinkedNonAlbumRuns)
-            cleaned.firstOrNull { !it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
-                ?.replace(" - Topic", "", ignoreCase = true)
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { return it }
+            extractJoinedArtistsFromRuns(unlinkedNonAlbumRuns)?.let { return it }
         }
         val simple = obj["simpleText"]?.jsonPrimitive?.contentOrNull?.trim()
         if (!simple.isNullOrBlank()) {
@@ -1024,6 +1109,31 @@ class YouTubeMusicClient @Inject constructor(
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
                 ?.let { return it }
+        }
+        return null
+    }
+
+    private fun extractJoinedArtistsFromRuns(rawRuns: List<String>): String? {
+        if (rawRuns.isEmpty()) return null
+        val segments = mutableListOf<MutableList<String>>(mutableListOf())
+        for (run in rawRuns) {
+            if (run == "•" || run == "|") {
+                if (segments.last().isNotEmpty()) {
+                    segments.add(mutableListOf())
+                }
+            } else {
+                segments.last().add(run)
+            }
+        }
+        for (segment in segments) {
+            val cleaned = cleanMetadataRuns(segment)
+                .filterNot { it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
+                .map { it.replace(" - Topic", "", ignoreCase = true).trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            if (cleaned.isNotEmpty()) {
+                return cleaned.joinToString(", ")
+            }
         }
         return null
     }

@@ -267,8 +267,8 @@ class AddonManager @Inject constructor(
             }
             else -> null
         }
-        val firstItem = items?.firstOrNull() as? JsonObject
-        val trackId = (firstItem?.get("id") as? JsonPrimitive)?.contentOrNull
+        val bestItem = pickBestHifiItem(items, cleanTitle, cleanArtist)
+        val trackId = (bestItem?.get("id") as? JsonPrimitive)?.contentOrNull
         if (trackId == null) {
             failures.add("${addon.name}: no match for \"$searchQuery\"")
             return@runCatching null
@@ -290,6 +290,40 @@ class AddonManager @Inject constructor(
     }.getOrElse { err ->
         failures.add("${addon.name}: ${err.message ?: "network error"}")
         null
+    }
+
+    private fun pickBestHifiItem(
+        items: JsonArray?,
+        targetTitle: String,
+        targetArtist: String
+    ): JsonObject? {
+        if (items == null || items.isEmpty()) return null
+        val candidates = items.mapNotNull { it as? JsonObject }
+        if (candidates.size <= 1) return candidates.firstOrNull()
+        val normTargetTitle = targetTitle.lowercase().trim()
+        val normTargetArtist = targetArtist.lowercase().trim()
+
+        return candidates.maxByOrNull { item ->
+            var score = 0.0
+            val title = (item["title"] ?: item["name"])?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty()
+            val artist = (item["artist"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.lowercase()?.trim()
+                ?: (item["artists"] as? JsonArray)?.firstOrNull()?.let {
+                    (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.lowercase()?.trim()
+                }
+                ?: item["artistName"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty()
+
+            if (title == normTargetTitle) score += 60.0
+            else if (title.contains(normTargetTitle) || normTargetTitle.contains(title)) score += 35.0
+            if (normTargetArtist.isNotEmpty()) {
+                if (artist == normTargetArtist) score += 30.0
+                else if (artist.contains(normTargetArtist) || normTargetArtist.contains(artist)) score += 18.0
+            }
+            val version = (item["version"] as? JsonPrimitive)?.contentOrNull?.lowercase().orEmpty()
+            if (version.contains("live") || version.contains("remix")) {
+                if (!normTargetTitle.contains("live") && !normTargetTitle.contains("remix")) score -= 20.0
+            }
+            score
+        }
     }
 
     private suspend fun queryAddonUrl(url: String, addon: MusicAddon): ResolvedStream? = runCatching {

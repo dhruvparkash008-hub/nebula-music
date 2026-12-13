@@ -122,7 +122,9 @@ class CloudMusicRepository @Inject constructor(
     ): Track? {
         val songId = song["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
         val title = song["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
-        val artist = song["artist"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Unknown Artist"
+        val artist = song["artist"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: song["albumArtist"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: "Unknown Artist"
         val album = song["album"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val albumId = song["albumId"]?.jsonPrimitive?.contentOrNull
         val durationSec = song["duration"]?.jsonPrimitive?.longOrNull ?: 0L
