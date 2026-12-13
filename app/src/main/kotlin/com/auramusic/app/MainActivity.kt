@@ -522,6 +522,8 @@ private fun AuraRootScreen(
                     onAddAddon = viewModel::addAddon,
                     onToggleAddon = viewModel::toggleAddon,
                     onRemoveAddon = viewModel::removeAddon,
+                    onTestAddon = viewModel::testAddon,
+                    onMoveAddonPriority = viewModel::moveAddonPriority,
                     onOutputModeChange = viewModel::setOutputMode,
                     onWifiQualityChange = viewModel::setWifiQuality,
                     onMobileDataQualityChange = viewModel::setMobileDataQuality,

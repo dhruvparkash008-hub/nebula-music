@@ -322,6 +322,7 @@ class PlaybackController @Inject constructor(
                 val idx = controller.currentMediaItemIndex
                 val pos = controller.currentPosition.coerceAtLeast(0L)
                 val wasPlaying = controller.isPlaying
+                val currentSpeed = controller.playbackParameters
                 val directItem = MediaItem.Builder()
                     .setMediaId(track.id)
                     .setUri(Uri.parse(resolvedStream.uri))
@@ -337,6 +338,7 @@ class PlaybackController @Inject constructor(
                     .build()
                 controller.replaceMediaItem(idx, directItem)
                 controller.seekTo(idx, pos)
+                controller.setPlaybackParameters(currentSpeed)
                 if (wasPlaying) controller.play()
                 syncPositionAndDuration()
                 audioOutputMonitor.updateVerifiedFormat(

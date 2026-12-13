@@ -72,7 +72,11 @@ import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -218,6 +222,8 @@ fun SettingsScreen(
     onAddAddon: (String, String, String, Boolean) -> Unit,
     onToggleAddon: (String, Boolean) -> Unit,
     onRemoveAddon: (String) -> Unit,
+    onTestAddon: (String) -> Unit = {},
+    onMoveAddonPriority: (Int, Int) -> Unit = { _, _ -> },
     onOutputModeChange: (OutputMode) -> Unit,
     onWifiQualityChange: (AudioQuality) -> Unit,
     onMobileDataQualityChange: (AudioQuality) -> Unit,
@@ -609,14 +615,30 @@ fun SettingsScreen(
                             onClick = { showAddAddonDialog = true },
                         )
                     }
-                    addons.forEach { addon ->
+                    addons.forEachIndexed { index, addon ->
                         row(addon.name, "addon", "source", "endpoint") {
                             SettingsRow(
                                 icon = Icons.Rounded.Extension,
                                 title = addon.name,
-                                subtitle = addon.endpointUrl,
+                                subtitle = "${addon.description.ifBlank { addon.endpointUrl }}",
                                 trailing = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (index > 0) {
+                                            IconButton(onClick = { onMoveAddonPriority(index, index - 1) }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                    contentDescription = "Move ${addon.name} up",
+                                                    tint = SettingsSubtitleColor,
+                                                )
+                                            }
+                                        }
+                                        IconButton(onClick = { onTestAddon(addon.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = "Test ${addon.name}",
+                                                tint = SettingsSubtitleColor,
+                                            )
+                                        }
                                         IosSwitch(
                                             checked = addon.enabled,
                                             onCheckedChange = { enabled -> onToggleAddon(addon.id, enabled) },

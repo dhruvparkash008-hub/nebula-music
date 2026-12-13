@@ -108,6 +108,8 @@ class AuraViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ConnectedAccountsState())
 
     val addons: StateFlow<List<MusicAddon>> = addonManager.addons
+    val addonRecords: StateFlow<List<com.auramusic.core.network.addons.AddonRecord>> = addonManager.records
+    val addonUpgradeProgress: StateFlow<com.auramusic.core.network.addons.AddonUpgradeProgress> = addonManager.upgradeProgress
     val aiHubConfig: StateFlow<AiHubConfig> = aiHubRepository.config
     val downloadProgress: StateFlow<Map<String, DownloadProgress>> = offlineDownloadManager.downloads
 
@@ -247,6 +249,8 @@ class AuraViewModel @Inject constructor(
     val isUpgradingQuality: StateFlow<Boolean> = _isUpgradingQuality.asStateFlow()
 
     private var backgroundLosslessJob: Job? = null
+    private var activeUpgradeJob: Job? = null
+    private var activeUpgradeTrackId: String? = null
 
     init {
         refreshHomeFeed()
@@ -300,6 +304,12 @@ class AuraViewModel @Inject constructor(
                 .distinctUntilChangedBy { it?.id }
                 .collectLatest { track ->
                     backgroundLosslessJob?.cancel()
+                    if (activeUpgradeTrackId != track?.id) {
+                        activeUpgradeJob?.cancel()
+                        activeUpgradeTrackId = null
+                        _isUpgradingQuality.value = false
+                        addonManager.resetUpgradeProgress()
+                    }
                     if (track == null) {
                         _currentLyrics.value = null
                         _canvasUrl.value = null
@@ -506,11 +516,18 @@ class AuraViewModel @Inject constructor(
     }
 
     fun upgradeTrackQuality(track: Track) {
-        viewModelScope.launch {
+        if (activeUpgradeJob?.isActive == true && activeUpgradeTrackId == track.id) {
+            return
+        }
+        activeUpgradeJob?.cancel()
+        activeUpgradeTrackId = track.id
+        activeUpgradeJob = viewModelScope.launch {
             _isUpgradingQuality.value = true
-            runCatching {
-                val lossless = runCatching { streamResolver.resolveLosslessOnly(track) }.getOrNull()
-                if (lossless != null && lossless.isLossless) {
+            _statusMessage.value = "Searching lossless sources..."
+            try {
+                val diagnostic = addonManager.resolveLosslessWithDiagnostics(track)
+                if (diagnostic is com.auramusic.core.network.AddonResolutionOutcome.Success) {
+                    val lossless = diagnostic.stream
                     val swapped = runCatching {
                         if (currentTrack.value?.id == track.id) {
                             playbackController.hotSwapToDirectStream(track, lossless)
@@ -520,13 +537,15 @@ class AuraViewModel @Inject constructor(
                         }
                     }
                     if (swapped.isSuccess) {
-                        _statusMessage.value = "Upgraded to ${lossless.codec} (${lossless.sampleRateHz / 1000}kHz)"
+                        addonManager.reportUpgraded(lossless.codec, lossless.sampleRateHz, lossless.bitDepth)
+                        val srLabel = if (lossless.sampleRateHz > 0) "${lossless.sampleRateHz / 1000}kHz" else "Lossless"
+                        _statusMessage.value = "Upgraded to ${lossless.codec} ($srLabel)"
                     } else {
-                        _errorDialogMessage.value = "Playback Failed" to
-                            (swapped.exceptionOrNull()?.message ?: "Could not switch playback to the resolved lossless stream.")
+                        val reason = swapped.exceptionOrNull()?.message ?: "Could not switch playback to the resolved lossless stream."
+                        addonManager.reportUpgradeFailed(track.title, reason)
+                        _errorDialogMessage.value = "Playback Failed" to reason
                     }
                 } else {
-                    val diagnostic = addonManager.resolveLosslessWithDiagnostics(track)
                     when (diagnostic) {
                         is com.auramusic.core.network.AddonResolutionOutcome.NoAddonConfigured -> {
                             _errorDialogMessage.value = "No Addon Configured" to
@@ -560,16 +579,19 @@ class AuraViewModel @Inject constructor(
                             _errorDialogMessage.value = "Stream URL Invalid" to
                                 "${diagnostic.addonName} returned an unplayable or invalid stream URL."
                         }
-                        is com.auramusic.core.network.AddonResolutionOutcome.Success -> {
-                            _errorDialogMessage.value = "Stream URL Invalid" to
-                                "The resolved lossless stream failed validation or could not be probed."
-                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.Success -> Unit
                     }
                 }
-            }.onFailure { err ->
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
                 _errorDialogMessage.value = "Quality Upgrade Failed" to (err.message ?: "Unknown stream resolution error")
+            } finally {
+                _isUpgradingQuality.value = false
+                if (activeUpgradeTrackId == track.id) {
+                    activeUpgradeTrackId = null
+                }
             }
-            _isUpgradingQuality.value = false
         }
     }
 
@@ -760,9 +782,33 @@ class AuraViewModel @Inject constructor(
 
     fun addAddon(name: String, description: String, endpointUrl: String, supportsLossless: Boolean) {
         viewModelScope.launch {
-            addonManager.addAddon(name, description, endpointUrl, supportsLossless)
-            _statusMessage.value = "Added addon: $name"
+            when (val res = addonManager.addAddonWithValidation(endpointUrl, name.ifBlank { null }, supportsLossless)) {
+                is com.auramusic.core.network.addons.AddonValidationResult.Valid -> {
+                    _statusMessage.value = "Added ${res.manifest.name} (v${res.manifest.version})"
+                }
+                is com.auramusic.core.network.addons.AddonValidationResult.Invalid -> {
+                    _statusMessage.value = "Added addon (${res.reason})"
+                }
+            }
         }
+    }
+
+    fun testAddon(id: String) {
+        viewModelScope.launch {
+            _statusMessage.value = "Testing addon connection..."
+            when (val res = addonManager.testAddon(id)) {
+                is com.auramusic.core.network.addons.AddonValidationResult.Valid -> {
+                    _statusMessage.value = "${res.manifest.name}: Healthy (v${res.manifest.version})"
+                }
+                is com.auramusic.core.network.addons.AddonValidationResult.Invalid -> {
+                    _errorDialogMessage.value = "Addon Check Failed" to res.reason
+                }
+            }
+        }
+    }
+
+    fun moveAddonPriority(fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch { addonManager.moveAddonPriority(fromIndex, toIndex) }
     }
 
     fun toggleAddon(id: String, enabled: Boolean) {
