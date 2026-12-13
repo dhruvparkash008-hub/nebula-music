@@ -161,7 +161,6 @@ private enum class SettingsChoiceKind(val title: String) {
     DOWNLOAD_QUALITY("Download Quality"),
     OUTPUT_MODE("Output Mode"),
     APP_TYPOGRAPHY("App Typography"),
-    THEME_PRESET("Theme"),
     APP_BACKGROUND("App Background"),
     APP_LANGUAGE("App Language"),
 }
@@ -453,14 +452,6 @@ fun SettingsScreen(
                         title = preset.displayName,
                         selected = uiConfig.fontPreset == preset,
                         onSelect = { onUpdateUiConfig { it.copy(fontPreset = preset) } },
-                    )
-                }
-                SettingsChoiceKind.THEME_PRESET -> AuraThemePreset.entries.map { preset ->
-                    ChoiceOption(
-                        title = preset.displayName,
-                        subtitle = preset.subtitle,
-                        selected = uiConfig.themePreset == preset,
-                        onSelect = { onUpdateUiConfig { it.copy(themePreset = preset) } },
                     )
                 }
                 SettingsChoiceKind.APP_BACKGROUND -> BackgroundStyle.entries.map { style ->
@@ -980,18 +971,9 @@ fun SettingsScreen(
             if (showsCategory(BitChordSettingsCategory.APPEARANCE)) {
                 SquircleSettingsGroup(
                     search = search,
-                    header = "Theme & Glass",
+                    header = "Appearance & Glass",
                     icon = Icons.Rounded.Palette,
                 ) {
-                    row("theme", "color", "oled", "light", "obsidian", "dynamic") {
-                        SettingsRow(
-                            icon = Icons.Rounded.Palette,
-                            title = "Theme",
-                            subtitle = uiConfig.themePreset.subtitle,
-                            value = uiConfig.themePreset.displayName,
-                            onClick = { activeChoice = SettingsChoiceKind.THEME_PRESET },
-                        )
-                    }
                     row("app background", "background", "wallpaper", "galaxy", "nebula", "obsidian") {
                         SettingsRow(
                             icon = Icons.Rounded.Wallpaper,

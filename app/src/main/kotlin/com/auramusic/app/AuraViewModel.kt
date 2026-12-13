@@ -510,30 +510,60 @@ class AuraViewModel @Inject constructor(
             _isUpgradingQuality.value = true
             runCatching {
                 val lossless = runCatching { streamResolver.resolveLosslessOnly(track) }.getOrNull()
-                if (lossless != null) {
-                    if (currentTrack.value?.id == track.id) {
-                        playbackController.hotSwapToDirectStream(track, lossless)
-                    } else {
-                        playTracks(listOf(track), 0)
-                        playbackController.hotSwapToDirectStream(track, lossless)
-                    }
-                    _statusMessage.value = "Upgraded to ${lossless.codec} (${lossless.sampleRateHz / 1000}kHz)"
-                } else {
-                    val hiStream = streamResolver.resolveStream(track, AudioQuality.HI_RES_LOSSLESS)
-                    if (hiStream.isLossless || hiStream.bitrateKbps > track.bitrateKbps) {
+                if (lossless != null && lossless.isLossless) {
+                    val swapped = runCatching {
                         if (currentTrack.value?.id == track.id) {
-                            playbackController.hotSwapToDirectStream(track, hiStream)
+                            playbackController.hotSwapToDirectStream(track, lossless)
                         } else {
                             playTracks(listOf(track), 0)
-                            playbackController.hotSwapToDirectStream(track, hiStream)
+                            playbackController.hotSwapToDirectStream(track, lossless)
                         }
-                        _statusMessage.value = "Upgraded to ${hiStream.codec} (${hiStream.bitrateKbps} kbps)"
+                    }
+                    if (swapped.isSuccess) {
+                        _statusMessage.value = "Upgraded to ${lossless.codec} (${lossless.sampleRateHz / 1000}kHz)"
                     } else {
-                        val addonReason = addonManager.lastFailureReason
-                        _errorDialogMessage.value = "Lossless Unavailable" to (
-                            addonReason
-                                ?: "No external FLAC/Hi-Res provider is configured for \"${track.title}\". You can add a custom lossless endpoint in Settings -> Audio Quality -> Sources."
-                            )
+                        _errorDialogMessage.value = "Playback Failed" to
+                            (swapped.exceptionOrNull()?.message ?: "Could not switch playback to the resolved lossless stream.")
+                    }
+                } else {
+                    val diagnostic = addonManager.resolveLosslessWithDiagnostics(track)
+                    when (diagnostic) {
+                        is com.auramusic.core.network.AddonResolutionOutcome.NoAddonConfigured -> {
+                            _errorDialogMessage.value = "No Addon Configured" to
+                                "No lossless streaming source is configured. Add a FLAC/Hi-Res addon endpoint in Settings -> Sources."
+                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.AllAddonsDisabled -> {
+                            _errorDialogMessage.value = "Addon Disabled" to
+                                "All configured lossless addons are currently disabled. Enable an addon in Settings -> Sources."
+                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.InvalidEndpoint -> {
+                            _errorDialogMessage.value = "Incorrect Endpoint" to
+                                "${diagnostic.addonName}: ${diagnostic.reason}"
+                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.EndpointUnavailable -> {
+                            _errorDialogMessage.value = "Endpoint Unavailable" to
+                                "${diagnostic.addonName}: ${diagnostic.reason}"
+                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.UnsupportedApi -> {
+                            _errorDialogMessage.value = "Unsupported Addon API" to
+                                "${diagnostic.addonName} returned HTTP ${diagnostic.httpStatus}. Check that the base URL matches a supported lossless API."
+                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.TrackNotFound -> {
+                            _errorDialogMessage.value = "Track Not Found" to
+                                "${diagnostic.addonName} found no matching recording for \"${diagnostic.query}\"."
+                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.LosslessUnavailable -> {
+                            _errorDialogMessage.value = "Lossless Stream Unavailable" to
+                                "${diagnostic.addonName}: ${diagnostic.reason}"
+                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.InvalidStreamUrl -> {
+                            _errorDialogMessage.value = "Stream URL Invalid" to
+                                "${diagnostic.addonName} returned an unplayable or invalid stream URL."
+                        }
+                        is com.auramusic.core.network.AddonResolutionOutcome.Success -> {
+                            _errorDialogMessage.value = "Stream URL Invalid" to
+                                "The resolved lossless stream failed validation or could not be probed."
+                        }
                     }
                 }
             }.onFailure { err ->

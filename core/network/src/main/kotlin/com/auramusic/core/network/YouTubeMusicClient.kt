@@ -259,8 +259,11 @@ class YouTubeMusicClient @Inject constructor(
                 }
             }
 
-            val combinedTracks = deduplicateTracks(
-                (songTracks + responsiveTracks).distinctBy { it.videoId ?: it.id }
+            val combinedTracks = rankTracksForQuery(
+                trimmed,
+                deduplicateTracks(
+                    (songTracks + responsiveTracks).distinctBy { it.videoId ?: it.id }
+                )
             )
 
             CategorizedSearchResult(
@@ -359,26 +362,32 @@ class YouTubeMusicClient @Inject constructor(
         return result
     }
 
+    private val strongVersionModifiers = setOf(
+        "live", "cover", "remix", "karaoke", "slowed", "reverb",
+        "8d", "nightcore", "sped up", "mashup", "extended", "instrumental"
+    )
+    private val softVersionModifiers = setOf(
+        "remaster", "remastered", "acoustic", "unplugged",
+        "lyric video", "official video", "music video", "official music video"
+    )
+
     fun rankTracksForQuery(query: String, candidates: List<Track>): List<Track> {
         if (candidates.size <= 1) return candidates
         val lowerQuery = query.lowercase()
-        val modifierPenalties = listOf(
-            "live", "cover", "remix", "slowed", "reverb", "karaoke",
-            "instrumental", "nightcore", "sped up", "8d", "mashup",
-            "acoustic", "unplugged", "lyric video", "official video"
-        )
+        val allModifiers = strongVersionModifiers + softVersionModifiers
         return candidates.sortedByDescending { track ->
             var score = 0
             val lowerTitle = track.title.lowercase()
-            for (mod in modifierPenalties) {
+            for (mod in allModifiers) {
                 val candHas = lowerTitle.contains(mod)
                 val queryHas = lowerQuery.contains(mod)
                 if (candHas && !queryHas) {
-                    score -= if (mod in setOf("live", "cover", "remix", "karaoke", "slowed", "reverb", "8d", "nightcore", "sped up", "mashup")) 35 else 15
+                    score -= if (mod in strongVersionModifiers) 35 else 15
                 } else if (candHas && queryHas) {
-                    score += 15
+                    score += 18
                 }
             }
+            if (track.album.isNotBlank()) score += 4
             if (track.durationMs > 0L) score += 5
             score
         }
@@ -389,28 +398,27 @@ class YouTubeMusicClient @Inject constructor(
         targetArtist: String,
         targetAlbum: String = "",
         targetDurationMs: Long = 0L,
-        candidates: List<Track>
+        candidates: List<Track>,
+        durationToleranceMs: Long = ((targetDurationMs * 0.12).toLong()).coerceAtLeast(12_000L),
+        minConfidenceScore: Double = 15.0
     ): Track? {
         if (candidates.isEmpty()) return null
         val normTitle = normalizeForDedup(targetTitle)
         val normArtist = normalizeForDedup(targetArtist)
         val normAlbum = normalizeForDedup(targetAlbum)
         val lowerTarget = targetTitle.lowercase()
-        val modifiers = listOf(
-            "live", "cover", "remix", "slowed", "reverb", "karaoke",
-            "instrumental", "nightcore", "sped up", "8d", "mashup",
-            "acoustic", "unplugged", "lyric video", "official video"
-        )
+        val allModifiers = strongVersionModifiers + softVersionModifiers
+        val targetArtistTokens = normArtist.split(" ").filter { it.length > 1 }.toSet()
 
-        return candidates.maxByOrNull { cand ->
+        val scored = candidates.map { cand ->
             var score = 0.0
             val candTitle = normalizeForDedup(cand.title)
             val candArtist = normalizeForDedup(cand.artist)
             val candAlbum = normalizeForDedup(cand.album)
 
-            if (candTitle == normTitle) score += 60.0
-            else if (candTitle.contains(normTitle) || normTitle.contains(candTitle)) score += 35.0
-            else {
+            if (candTitle == normTitle && normTitle.isNotEmpty()) score += 60.0
+            else if (normTitle.isNotEmpty() && (candTitle.contains(normTitle) || normTitle.contains(candTitle))) score += 35.0
+            else if (normTitle.isNotEmpty()) {
                 val a = normTitle.split(" ").filter { it.isNotBlank() }.toSet()
                 val b = candTitle.split(" ").filter { it.isNotBlank() }.toSet()
                 if (a.isNotEmpty() && b.isNotEmpty()) {
@@ -421,31 +429,51 @@ class YouTubeMusicClient @Inject constructor(
             if (normArtist.isNotEmpty()) {
                 if (candArtist == normArtist) score += 30.0
                 else if (candArtist.contains(normArtist) || normArtist.contains(candArtist)) score += 20.0
+                else if (targetArtistTokens.isNotEmpty()) {
+                    val candArtistTokens = candArtist.split(" ").filter { it.length > 1 }.toSet()
+                    if (candArtistTokens.isNotEmpty()) {
+                        val overlap = targetArtistTokens.intersect(candArtistTokens).size.toDouble() /
+                            maxOf(targetArtistTokens.size, candArtistTokens.size)
+                        score += overlap * 24.0
+                    }
+                }
             }
 
             if (normAlbum.isNotEmpty() && candAlbum.isNotEmpty()) {
                 if (candAlbum == normAlbum || candAlbum.contains(normAlbum) || normAlbum.contains(candAlbum)) {
-                    score += 8.0
+                    score += 10.0
                 }
             }
 
             if (targetDurationMs > 0L && cand.durationMs > 0L) {
-                val diffSec = kotlin.math.abs(targetDurationMs - cand.durationMs) / 1000.0
-                score += (12.0 - (diffSec / 2.0)).coerceAtLeast(-20.0)
+                val diffMs = kotlin.math.abs(targetDurationMs - cand.durationMs)
+                if (diffMs <= durationToleranceMs) {
+                    val ratio = 1.0 - (diffMs.toDouble() / durationToleranceMs.toDouble())
+                    score += 14.0 * ratio
+                } else {
+                    val overSec = (diffMs - durationToleranceMs) / 1000.0
+                    score -= (8.0 + overSec * 0.75).coerceAtMost(32.0)
+                }
             }
 
             val lowerCand = cand.title.lowercase()
-            for (mod in modifiers) {
+            for (mod in allModifiers) {
                 val candHas = lowerCand.contains(mod)
                 val targetHas = lowerTarget.contains(mod)
                 if (candHas && !targetHas) {
-                    score -= if (mod in setOf("live", "cover", "remix", "karaoke", "slowed", "reverb", "8d", "nightcore", "sped up", "mashup")) 35.0 else 15.0
+                    score -= if (mod in strongVersionModifiers) 35.0 else 15.0
                 } else if (candHas && targetHas) {
-                    score += 15.0
+                    score += 18.0
                 }
             }
-            score
+            cand to score
         }
+
+        val best = scored.maxByOrNull { it.second } ?: return null
+        if (normTitle.isNotEmpty() && best.second < minConfidenceScore) {
+            return candidates.firstOrNull()
+        }
+        return best.first
     }
 
     private fun normalizeForDedup(raw: String): String {

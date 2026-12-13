@@ -142,8 +142,20 @@ class LyricsRepository @Inject constructor(
             json.decodeFromString<List<LrcLibRecord>>(response.bodyAsText())
         }.getOrNull() ?: return null
 
+        val normTargetTitle = title.lowercase().trim()
+        val normTargetArtist = artist.lowercase().trim()
         val best = records
             .filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() }
+            .filter { record ->
+                val recTitle = record.trackName.orEmpty().lowercase().trim()
+                val recArtist = record.artistName.orEmpty().lowercase().trim()
+                val titleOk = normTargetTitle.isBlank() || recTitle.contains(normTargetTitle) || normTargetTitle.contains(recTitle)
+                val artistOk = normTargetArtist.isBlank() || normTargetArtist == "unknown artist" ||
+                    recArtist.contains(normTargetArtist) || normTargetArtist.contains(recArtist)
+                val durOk = durationSec == null || record.duration == null ||
+                    kotlin.math.abs(durationSec - record.duration) <= 15.0
+                titleOk && artistOk && durOk
+            }
             .minByOrNull { record ->
                 val syncedPenalty = if (record.syncedLyrics.isNullOrBlank()) 10_000.0 else 0.0
                 val durDiff = if (durationSec != null && record.duration != null) {

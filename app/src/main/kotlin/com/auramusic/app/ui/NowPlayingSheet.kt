@@ -152,6 +152,7 @@ import com.auramusic.core.ui.components.AuraArtwork
 import com.auramusic.core.ui.components.TrackRow
 import com.auramusic.core.ui.glass.GlassComponent
 import com.auramusic.core.ui.glass.LocalEchoGlassSettings
+import com.auramusic.core.ui.glass.echoLiquidGlass
 import com.auramusic.core.ui.lyrics.AppleLyricsView
 import com.auramusic.core.ui.lyrics.WordSyncedLyricsPreviewLine
 import com.auramusic.core.ui.motion.AudioQualityBadge
@@ -1757,11 +1758,23 @@ private fun GlassDiscButton(
     }
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(36.dp)
+            .then(
+                if (usePlayerGlass) {
+                    Modifier.echoLiquidGlass(
+                        shape = CircleShape,
+                        applyEdgeEffects = true,
+                        component = GlassComponent.PLAYER
+                    )
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(width = 1.dp, brush = specularRim, shape = CircleShape)
+                }
+            )
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (usePlayerGlass) 0.18f else 0.14f))
-            .border(width = 1.dp, brush = specularRim, shape = CircleShape)
-            .springPressScale(pressedScale = 0.88f, onClick = onClick),
+            .springPressScale(pressedScale = 1.05f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -1874,17 +1887,19 @@ private fun NowPlayingScrubberSection(
             style = AuraTheme.typographyTokens.TabularTimestamp,
             color = Color.White.copy(alpha = 0.72f)
         )
-        if (audioInfo.isLossless || isUpgradingQuality) {
-            AudioQualityBadge(
-                formatLabel = if (audioInfo.codec.contains("FLAC", ignoreCase = true)) "FLAC" else "Lossless",
-                sampleRateHz = audioInfo.sampleRateHz,
-                bitDepth = audioInfo.bitDepth,
-                isLossless = true,
-                bitrateKbps = audioInfo.bitrateKbps,
-                isUpgrading = isUpgradingQuality,
-                compact = true
-            )
-        }
+        AudioQualityBadge(
+            formatLabel = if (audioInfo.isLossless) {
+                if (audioInfo.codec.contains("FLAC", ignoreCase = true)) "FLAC" else "Lossless"
+            } else {
+                audioInfo.codec.ifBlank { "OPUS" }
+            },
+            sampleRateHz = audioInfo.sampleRateHz,
+            bitDepth = audioInfo.bitDepth,
+            isLossless = audioInfo.isLossless,
+            bitrateKbps = audioInfo.bitrateKbps,
+            isUpgrading = isUpgradingQuality,
+            compact = true
+        )
         Text(
             text = "-${formatTime((durationMs - positionMs).coerceAtLeast(0L))}",
             style = AuraTheme.typographyTokens.TabularTimestamp,

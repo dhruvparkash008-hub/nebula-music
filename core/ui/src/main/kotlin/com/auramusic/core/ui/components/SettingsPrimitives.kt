@@ -360,19 +360,29 @@ fun IosSwitch(
     val isLight = AuraTheme.colors.isLight
     val trackColor by animateColorAsState(
         targetValue = if (checked) {
-            if (isLight) Color(0xFF34C759) else Color(0xFF30D158)
+            if (isLight) Color(0xFF34C759).copy(alpha = 0.85f) else Color(0xFF30D158).copy(alpha = 0.82f)
         } else {
-            Color(0xFF787880).copy(alpha = if (isLight) 0.18f else 0.36f)
+            Color(0xFF787880).copy(alpha = if (isLight) 0.18f else 0.28f)
         },
         animationSpec = tween(200),
         label = "ios_track",
     )
+    val trackBorderAlpha by animateFloatAsState(
+        targetValue = if (checked) 0.35f else 0.18f,
+        animationSpec = tween(200),
+        label = "ios_track_border",
+    )
     val thumbProgress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 700f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 560f),
         label = "ios_thumb",
     )
     val travelPx = with(LocalDensity.current) { 20.dp.toPx() }
+    val thumbBrush = remember {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(Color.White, Color(0xFFEAF0FA))
+        )
+    }
 
     Box(
         modifier = modifier
@@ -380,6 +390,9 @@ fun IosSwitch(
             .size(width = 64.dp, height = 28.dp)
             .clip(RoundedCornerShape(50))
             .background(trackColor)
+            .then(
+                Modifier.padding(0.dp)
+            )
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -390,11 +403,15 @@ fun IosSwitch(
     ) {
         Box(
             modifier = Modifier
-                .graphicsLayer { translationX = thumbProgress * travelPx }
+                .graphicsLayer {
+                    val velocityStretch = 1f + kotlin.math.sin(thumbProgress * Math.PI).toFloat() * 0.10f
+                    translationX = thumbProgress * travelPx
+                    scaleX = velocityStretch
+                }
                 .size(width = 40.dp, height = 24.dp)
-                .shadow(2.dp, RoundedCornerShape(50), clip = false)
+                .shadow(3.dp, RoundedCornerShape(50), clip = false)
                 .clip(RoundedCornerShape(50))
-                .background(Color.White),
+                .background(thumbBrush),
         )
     }
 }

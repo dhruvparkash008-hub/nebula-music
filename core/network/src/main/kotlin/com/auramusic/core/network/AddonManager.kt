@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -55,6 +56,18 @@ private data class AddonResolveResponse(
     val sampleRateHz: Int = 44100,
     val bitDepth: Int = 16
 )
+
+sealed class AddonResolutionOutcome {
+    data object NoAddonConfigured : AddonResolutionOutcome()
+    data object AllAddonsDisabled : AddonResolutionOutcome()
+    data class InvalidEndpoint(val addonName: String, val reason: String) : AddonResolutionOutcome()
+    data class EndpointUnavailable(val addonName: String, val reason: String) : AddonResolutionOutcome()
+    data class UnsupportedApi(val addonName: String, val httpStatus: Int) : AddonResolutionOutcome()
+    data class TrackNotFound(val addonName: String, val query: String) : AddonResolutionOutcome()
+    data class LosslessUnavailable(val addonName: String, val reason: String) : AddonResolutionOutcome()
+    data class InvalidStreamUrl(val addonName: String, val url: String) : AddonResolutionOutcome()
+    data class Success(val stream: ResolvedStream) : AddonResolutionOutcome()
+}
 
 /**
  * Manages Echo-style external lossless/Hi-Res stream addons persisted in DataStore (`aura_addons`)
@@ -144,15 +157,22 @@ class AddonManager @Inject constructor(
      * Supports `/resolve`, direct query URLs, template URLs (`{title}`, `{artist}`, `{videoId}`),
      * and flexible JSON payloads (`url`, `streamUrl`, `stream_url`, `audioUrl`, `data.url`, etc.).
      */
-    suspend fun resolveLosslessStream(track: Track): ResolvedStream? = withContext(Dispatchers.IO) {
+    suspend fun resolveLosslessStream(track: Track): ResolvedStream? =
+        (resolveLosslessWithDiagnostics(track) as? AddonResolutionOutcome.Success)?.stream
+
+    suspend fun resolveLosslessWithDiagnostics(track: Track): AddonResolutionOutcome = withContext(Dispatchers.IO) {
         lastFailureReason = null
         val currentAddons = decodeAddons(context.addonsDataStore.data.first()[Keys.ADDONS_JSON])
+        if (currentAddons.isEmpty()) {
+            lastFailureReason = "No lossless add-ons configured."
+            return@withContext AddonResolutionOutcome.NoAddonConfigured
+        }
         val enabledAddons = currentAddons
             .filter { it.enabled && it.endpointUrl.isNotBlank() }
             .sortedBy { it.priority }
         if (enabledAddons.isEmpty()) {
-            lastFailureReason = "No enabled FLAC/lossless add-on found."
-            return@withContext null
+            lastFailureReason = "All configured lossless add-ons are disabled."
+            return@withContext AddonResolutionOutcome.AllAddonsDisabled
         }
 
         val cleanTitle = cleanQueryTitle(track.title)
@@ -163,13 +183,16 @@ class AddonManager @Inject constructor(
         val encQuery = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
 
         val failures = mutableListOf<String>()
+        var lastOutcome: AddonResolutionOutcome? = null
 
         for (addon in enabledAddons) {
             val rawEndpoint = addon.endpointUrl.trim().let { raw ->
                 if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw"
             }
             if (!isSafeExternalHttpsUrl(rawEndpoint)) {
-                failures.add("${addon.name}: insecure HTTP blocked (use HTTPS)")
+                val msg = "Invalid or insecure endpoint URL (use HTTPS)."
+                failures.add("${addon.name}: $msg")
+                lastOutcome = AddonResolutionOutcome.InvalidEndpoint(addon.name, msg)
                 continue
             }
             if (rawEndpoint.contains("{title}") || rawEndpoint.contains("{artist}") || rawEndpoint.contains("{videoId}") || rawEndpoint.contains("{query}")) {
@@ -178,14 +201,22 @@ class AddonManager @Inject constructor(
                     .replace("{artist}", encArtist)
                     .replace("{videoId}", encVideoId)
                     .replace("{query}", encQuery)
-                queryAddonUrl(templated, addon)?.let { return@withContext it }
-                failures.add("${addon.name}: templated endpoint returned no stream")
+                val resolved = withTimeoutOrNull(8000L) { queryAddonUrl(templated, addon) }
+                if (resolved != null) {
+                    if (!resolved.isLossless) {
+                        lastOutcome = AddonResolutionOutcome.LosslessUnavailable(addon.name, "Endpoint returned lossy ${resolved.codec} stream.")
+                        continue
+                    }
+                    return@withContext AddonResolutionOutcome.Success(resolved)
+                }
+                failures.add("${addon.name}: templated endpoint returned no lossless stream")
+                lastOutcome = AddonResolutionOutcome.LosslessUnavailable(addon.name, "Templated endpoint returned no stream.")
                 continue
             }
 
             val baseUrl = rawEndpoint.trimEnd('/')
             val candidates = buildList {
-                if (baseUrl.endsWith("/resolve") || baseUrl.contains("?")) {
+                if (baseUrl.endsWith("/resolve") || baseUrl.endsWith("/stream") || baseUrl.contains("?")) {
                     add(baseUrl)
                 } else {
                     add("$baseUrl/resolve")
@@ -194,31 +225,79 @@ class AddonManager @Inject constructor(
                 }
             }
 
+            var saw404 = false
+            var sawNetworkError: String? = null
             for (candidate in candidates) {
-                val resolved = runCatching {
-                    val response = httpClient.get(candidate) {
-                        header("User-Agent", "AuraMusic/1.0 (Android)")
-                        if (!candidate.contains("title=")) parameter("title", cleanTitle)
-                        if (!candidate.contains("artist=")) parameter("artist", cleanArtist)
-                        if (!candidate.contains("videoId=")) parameter("videoId", track.videoId.orEmpty())
-                        if (!candidate.contains("q=")) parameter("q", "$cleanArtist $cleanTitle".trim())
+                val outcome = withTimeoutOrNull(7000L) {
+                    runCatching {
+                        val response = httpClient.get(candidate) {
+                            header("User-Agent", "AuraMusic/1.0 (Android)")
+                            if (!candidate.contains("title=")) parameter("title", cleanTitle)
+                            if (!candidate.contains("artist=")) parameter("artist", cleanArtist)
+                            if (!candidate.contains("videoId=")) parameter("videoId", track.videoId.orEmpty())
+                            if (!candidate.contains("q=")) parameter("q", "$cleanArtist $cleanTitle".trim())
+                        }
+                        when {
+                            response.status.value == 404 || response.status.value == 405 -> {
+                                saw404 = true
+                                null
+                            }
+                            !response.status.isSuccess() -> {
+                                sawNetworkError = "HTTP ${response.status.value}"
+                                null
+                            }
+                            else -> parseAddonBody(response.bodyAsText().trim(), addon)
+                        }
+                    }.getOrElse { err ->
+                        sawNetworkError = err.message ?: "Network error"
+                        null
                     }
-                    if (!response.status.isSuccess()) return@runCatching null
-                    val body = response.bodyAsText().trim()
-                    parseAddonBody(body, addon)
-                }.getOrNull()
-
-                if (resolved != null) return@withContext resolved
+                }
+                if (outcome != null) {
+                    if (!outcome.isLossless) {
+                        lastOutcome = AddonResolutionOutcome.LosslessUnavailable(addon.name, "Returned lossy ${outcome.codec} stream.")
+                        continue
+                    }
+                    if (!isSafeExternalHttpsUrl(outcome.uri)) {
+                        lastOutcome = AddonResolutionOutcome.InvalidStreamUrl(addon.name, outcome.uri)
+                        continue
+                    }
+                    return@withContext AddonResolutionOutcome.Success(outcome)
+                }
             }
 
-            // Fallback: BitChord-style HiFi / Tidal API (/search/?s=... -> /track/?id=...&quality=LOSSLESS)
-            val hifiResolved = resolveViaHifiApi(baseUrl, cleanTitle, cleanArtist, addon, failures)
-            if (hifiResolved != null) return@withContext hifiResolved
+            // Fallback: HiFi / Tidal API (/search/?s=... -> /track/?id=...&quality=LOSSLESS)
+            val hifiResolved = withTimeoutOrNull(8000L) {
+                resolveViaHifiApi(baseUrl, cleanTitle, cleanArtist, addon, failures)
+            }
+            if (hifiResolved != null) {
+                if (hifiResolved.isLossless && isSafeExternalHttpsUrl(hifiResolved.uri)) {
+                    return@withContext AddonResolutionOutcome.Success(hifiResolved)
+                }
+                lastOutcome = if (!hifiResolved.isLossless) {
+                    AddonResolutionOutcome.LosslessUnavailable(addon.name, "Only lossy ${hifiResolved.codec} available.")
+                } else {
+                    AddonResolutionOutcome.InvalidStreamUrl(addon.name, hifiResolved.uri)
+                }
+                continue
+            }
+
+            lastOutcome = when {
+                failures.any { it.contains("no match", ignoreCase = true) } ->
+                    AddonResolutionOutcome.TrackNotFound(addon.name, "$cleanArtist $cleanTitle".trim())
+                saw404 || failures.any { it.contains("HTTP 404") } ->
+                    AddonResolutionOutcome.UnsupportedApi(addon.name, 404)
+                sawNetworkError != null ->
+                    AddonResolutionOutcome.EndpointUnavailable(addon.name, sawNetworkError!!)
+                else ->
+                    AddonResolutionOutcome.LosslessUnavailable(addon.name, "No lossless stream returned for \"$cleanTitle\".")
+            }
         }
+
         lastFailureReason = failures.joinToString("; ").ifBlank {
             "Configured add-ons did not return a playable FLAC stream for \"$cleanTitle\"."
         }
-        null
+        lastOutcome ?: AddonResolutionOutcome.LosslessUnavailable("Addons", lastFailureReason!!)
     }
 
     private fun cleanQueryTitle(raw: String): String = raw
@@ -337,14 +416,25 @@ class AddonManager @Inject constructor(
     private fun parseAddonBody(body: String, addon: MusicAddon): ResolvedStream? {
         if (body.isBlank()) return null
         if (body.startsWith("http://") || body.startsWith("https://")) {
+            val rawUri = body.lines().first().trim()
+            if (!isSafeExternalHttpsUrl(rawUri)) return null
+            val lower = rawUri.lowercase().substringBefore("?")
+            val (codec, mime, bitrate) = when {
+                lower.endsWith(".flac") -> Triple("FLAC", "audio/flac", 1411)
+                lower.endsWith(".wav") -> Triple("WAV", "audio/wav", 1411)
+                lower.endsWith(".opus") -> Triple("OPUS", "audio/opus", 160)
+                lower.endsWith(".m4a") || lower.endsWith(".aac") -> Triple("AAC", "audio/mp4", 256)
+                lower.endsWith(".mp3") -> Triple("MP3", "audio/mpeg", 320)
+                else -> Triple("FLAC", "audio/flac", 1411)
+            }
             return ResolvedStream(
-                uri = body.lines().first().trim(),
-                mimeType = "audio/flac",
-                codec = "FLAC",
-                bitrateKbps = 1411,
+                uri = rawUri,
+                mimeType = mime,
+                codec = codec,
+                bitrateKbps = bitrate,
                 sampleRateHz = 44100,
                 bitDepth = 16,
-                isLossless = addon.supportsLossless
+                isLossless = addon.supportsLossless && isLosslessFormat(codec, mime)
             )
         }
 

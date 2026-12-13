@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -450,6 +451,7 @@ fun FloatingGlassBottomBar(
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
 
     var isDragging by remember { mutableStateOf(false) }
+    var heldSlotIndex by remember { mutableIntStateOf(-1) }
     var dragFraction by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
 
     val targetFraction = if (isDragging) dragFraction else selectedIndex.toFloat()
@@ -461,15 +463,25 @@ fun FloatingGlassBottomBar(
         // BitChord GlassSpring: dampingRatio = 0.72f, stiffness = 320f
         spring<Float>(dampingRatio = 0.72f, stiffness = 320f)
     }
+    val holdSpringSpec = if (reduceMotion) {
+        snap<Float>()
+    } else {
+        spring<Float>(dampingRatio = 0.84f, stiffness = 340f)
+    }
     val animatedIndexState = animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = glassSpec,
         label = "BottomBarIndicator"
     )
     val dragLiftScaleState = animateFloatAsState(
-        targetValue = if (isDragging) 1.08f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 250f),
+        targetValue = if (isDragging || heldSlotIndex >= 0) 1.07f else 1f,
+        animationSpec = holdSpringSpec,
         label = "BottomBarPillLift"
+    )
+    val dockSurfaceReactScale by animateFloatAsState(
+        targetValue = if (heldSlotIndex >= 0) 1.016f else 1f,
+        animationSpec = holdSpringSpec,
+        label = "BottomBarDockReact"
     )
 
     val pillShape = DockCapsuleShape
@@ -490,6 +502,10 @@ fun FloatingGlassBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp)
+                .graphicsLayer {
+                    scaleX = dockSurfaceReactScale
+                    scaleY = dockSurfaceReactScale
+                }
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -507,6 +523,8 @@ fun FloatingGlassBottomBar(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startIndex = currentSelectedIndex.toFloat()
+                        val touchedSlot = (down.position.x / slotWidthPx).toInt().coerceIn(0, tabs.lastIndex)
+                        heldSlotIndex = touchedSlot
                         var totalDx = 0f
                         var startedDrag = false
                         val completed = horizontalDrag(down.id) { change ->
@@ -523,6 +541,7 @@ fun FloatingGlassBottomBar(
                                     .coerceIn(0f, (tabs.size - 1).toFloat())
                             }
                         }
+                        heldSlotIndex = -1
                         if (startedDrag) {
                             val finalIndex = dragFraction.roundToInt().coerceIn(0, tabs.lastIndex)
                             isDragging = false
@@ -598,15 +617,25 @@ fun FloatingGlassBottomBar(
                     ) {
                         tabs.forEachIndexed { index, tab ->
                             val isSelected = index == selectedIndex
+                            val isHeld = index == heldSlotIndex
                             val tint by animateColorAsState(
-                                targetValue = if (isSelected) accentColor else inactiveColor,
-                                animationSpec = tween(200),
+                                targetValue = if (isSelected || isHeld) accentColor else inactiveColor,
+                                animationSpec = tween(180),
                                 label = "TabTint"
                             )
                             val iconScale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.08f else 1.0f,
-                                animationSpec = glassSpec,
+                                targetValue = when {
+                                    isHeld -> 1.15f
+                                    isSelected -> 1.08f
+                                    else -> 1.0f
+                                },
+                                animationSpec = holdSpringSpec,
                                 label = "TabScale"
+                            )
+                            val holdHighlightAlpha by animateFloatAsState(
+                                targetValue = if (isHeld) 0.16f else 0f,
+                                animationSpec = tween(150),
+                                label = "TabHoldHighlight"
                             )
 
                             Column(
@@ -621,6 +650,7 @@ fun FloatingGlassBottomBar(
                                         }
                                     }
                                     .clip(DockInsetIndicatorShape)
+                                    .background(Color.White.copy(alpha = holdHighlightAlpha))
                                     .clickable(
                                         enabled = !isCollapsed,
                                         interactionSource = remember { MutableInteractionSource() },

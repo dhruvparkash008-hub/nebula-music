@@ -247,10 +247,14 @@ class StreamResolverImpl @Inject constructor(
             return resolveLocalStream(track, track.localUri!!)
         }
         addonManager.resolveLosslessStream(track)?.let { addonStream ->
-            if (probeUrl(addonStream.uri) || addonStream.uri.startsWith("http")) return addonStream
+            if (addonStream.isLossless && probeUrl(addonStream.uri, addonStream.headers)) {
+                return addonStream
+            }
         }
         losslessRegistry.resolve(track, quality)?.let { providerStream ->
-            if (probeUrl(providerStream.uri)) return providerStream
+            if (providerStream.isLossless && probeUrl(providerStream.uri, providerStream.headers)) {
+                return providerStream
+            }
         }
         return null
     }

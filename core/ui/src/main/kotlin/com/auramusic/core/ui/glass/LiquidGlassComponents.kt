@@ -113,13 +113,13 @@ fun GlassButton(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed && enabled) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "glassBtnScale"
     )
     val lensBoost by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 1.18f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed && enabled) 1.24f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "glassBtnLens"
     )
 
