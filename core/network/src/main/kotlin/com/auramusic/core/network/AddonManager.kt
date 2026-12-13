@@ -266,7 +266,23 @@ class AddonManager @Inject constructor(
                 }
             }
 
-            // Fallback: HiFi / Tidal API (/search/?s=... -> /track/?id=...&quality=LOSSLESS)
+            // 1. Echo Music Lossless API (/search?q=...&quality=LOSSLESS&atmos=auto -> /stream/<id>)
+            val echoResolved = withTimeoutOrNull(9000L) {
+                resolveViaEchoLosslessApi(baseUrl, cleanTitle, cleanArtist, track.durationMs, addon, failures)
+            }
+            if (echoResolved != null) {
+                if (echoResolved.isLossless && isSafeExternalHttpsUrl(echoResolved.uri)) {
+                    return@withContext AddonResolutionOutcome.Success(echoResolved)
+                }
+                lastOutcome = if (!echoResolved.isLossless) {
+                    AddonResolutionOutcome.LosslessUnavailable(addon.name, "Only lossy ${echoResolved.codec} available.")
+                } else {
+                    AddonResolutionOutcome.InvalidStreamUrl(addon.name, echoResolved.uri)
+                }
+                continue
+            }
+
+            // 2. Fallback: HiFi / Tidal API (/search/?s=... -> /track/?id=...&quality=LOSSLESS)
             val hifiResolved = withTimeoutOrNull(8000L) {
                 resolveViaHifiApi(baseUrl, cleanTitle, cleanArtist, addon, failures)
             }
@@ -366,6 +382,76 @@ class AddonManager @Inject constructor(
         }
         failures.add("${addon.name}: /track/ returned no stream for id=$trackId")
         null
+    }.getOrElse { err ->
+        failures.add("${addon.name}: ${err.message ?: "network error"}")
+        null
+    }
+
+    private suspend fun resolveViaEchoLosslessApi(
+        baseUrl: String,
+        cleanTitle: String,
+        cleanArtist: String,
+        targetDurationMs: Long,
+        addon: MusicAddon,
+        failures: MutableList<String>
+    ): ResolvedStream? = runCatching {
+        val searchQuery = "$cleanArtist $cleanTitle".trim().ifBlank { cleanTitle }
+        val qualityParam = if (addon.supportsLossless) "LOSSLESS" else "HIGH"
+        val searchResponse = httpClient.get("$baseUrl/search") {
+            header("User-Agent", "AuraMusic/1.0 (Android)")
+            parameter("q", searchQuery)
+            parameter("quality", qualityParam)
+            parameter("atmos", "auto")
+        }
+        if (searchResponse.status.value == 404 || searchResponse.status.value == 405) {
+            return@runCatching null
+        }
+        if (!searchResponse.status.isSuccess()) {
+            failures.add("${addon.name}: /search HTTP ${searchResponse.status.value}")
+            return@runCatching null
+        }
+        val searchJson = runCatching { json.parseToJsonElement(searchResponse.bodyAsText()) }.getOrNull()
+        val tracksArr = (searchJson as? JsonObject)?.get("tracks") as? JsonArray ?: return@runCatching null
+        val candidates = tracksArr.mapNotNull { it as? JsonObject }
+        if (candidates.isEmpty()) {
+            failures.add("${addon.name}: no match for \"$searchQuery\"")
+            return@runCatching null
+        }
+
+        val normTargetTitle = cleanTitle.lowercase().trim()
+        val normTargetArtist = cleanArtist.lowercase().trim()
+        val bestItem = candidates.maxByOrNull { item ->
+            var score = 0.0
+            val title = (item["title"] as? JsonPrimitive)?.contentOrNull?.lowercase()?.trim().orEmpty()
+            val artist = (item["artist"] as? JsonPrimitive)?.contentOrNull?.lowercase()?.trim().orEmpty()
+            val durSec = (item["duration"] as? JsonPrimitive)?.intOrNull ?: 0
+            if (title == normTargetTitle) score += 60.0
+            else if (title.contains(normTargetTitle) || normTargetTitle.contains(title)) score += 35.0
+            if (normTargetArtist.isNotEmpty()) {
+                if (artist == normTargetArtist) score += 30.0
+                else if (artist.contains(normTargetArtist) || normTargetArtist.contains(artist)) score += 20.0
+            }
+            if (targetDurationMs > 0L && durSec > 0) {
+                val diffSec = kotlin.math.abs((targetDurationMs / 1000L) - durSec)
+                score += (12.0 - diffSec / 2.0).coerceAtLeast(-20.0)
+            }
+            val fmt = (item["format"] as? JsonPrimitive)?.contentOrNull?.lowercase().orEmpty()
+            if (fmt == "flac") score += 10.0
+            score
+        } ?: return@runCatching null
+
+        val trackId = (bestItem["id"] as? JsonPrimitive)?.contentOrNull ?: return@runCatching null
+        val encodedId = URLEncoder.encode(trackId, "UTF-8")
+        val streamResponse = httpClient.get("$baseUrl/stream/$encodedId") {
+            header("User-Agent", "AuraMusic/1.0 (Android)")
+            parameter("quality", qualityParam)
+            parameter("atmos", "auto")
+        }
+        if (!streamResponse.status.isSuccess()) {
+            failures.add("${addon.name}: /stream/$trackId HTTP ${streamResponse.status.value}")
+            return@runCatching null
+        }
+        parseAddonBody(streamResponse.bodyAsText().trim(), addon)
     }.getOrElse { err ->
         failures.add("${addon.name}: ${err.message ?: "network error"}")
         null

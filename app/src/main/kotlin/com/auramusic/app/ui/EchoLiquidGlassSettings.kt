@@ -65,6 +65,8 @@ import com.auramusic.app.AuraSettingsDataStore
 import com.auramusic.core.model.UiCustomizationConfig
 import com.auramusic.core.ui.components.IosSwitch
 import com.auramusic.core.ui.components.SettingsRow
+import com.auramusic.core.ui.glass.NebulaGlassDialog
+import com.auramusic.core.ui.glass.NebulaGlassSlider
 import com.auramusic.core.ui.theme.AuraTheme
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -99,6 +101,16 @@ fun EchoLiquidGlassSettingsScreen(
 
     var activeSlider by remember { mutableStateOf<EchoSliderSpec?>(null) }
     var activeColorTarget by remember { mutableStateOf<EchoColorTarget?>(null) }
+    var showGlassLab by remember { mutableStateOf(false) }
+
+    if (showGlassLab) {
+        NebulaGlassTestScreen(
+            onBack = { showGlassLab = false },
+            bottomInsetPadding = bottomInsetPadding,
+            modifier = modifier
+        )
+        return
+    }
 
     Column(
         modifier = modifier
@@ -394,53 +406,48 @@ fun EchoLiquidGlassSettingsScreen(
                 },
                 onClick = { scope.launch { AuraSettingsDataStore.setGlassNavBar(context, !navBarEnabled) } },
             )
+            EchoInsetDivider()
+            SettingsRow(
+                icon = Icons.Rounded.Tune,
+                title = "Liquid Glass Interactive Lab",
+                subtitle = "Test buttons, long-press dock, toggle, slider, menus & dialogs",
+                onClick = { showGlassLab = true },
+            )
         }
     }
 
     activeSlider?.let { spec ->
         var sliderVal by remember(spec) { mutableFloatStateOf(spec.initial) }
-        AlertDialog(
+        NebulaGlassDialog(
             onDismissRequest = { activeSlider = null },
-            title = { Text(spec.title) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = String.format(Locale.US, spec.format, sliderVal),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Slider(
-                        value = sliderVal,
-                        onValueChange = { sliderVal = it },
-                        valueRange = spec.range,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = colors.accent,
-                            inactiveTrackColor = colors.dividerSubtle,
-                        ),
-                    )
+            title = spec.title,
+            dismissLabel = "Cancel",
+            confirmLabel = "Apply",
+            onConfirm = {
+                spec.onApply(sliderVal)
+                activeSlider = null
+            }
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = String.format(Locale.US, spec.format, sliderVal),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(12.dp))
+                NebulaGlassSlider(
+                    value = sliderVal,
+                    onValueChange = { sliderVal = it },
+                    valueRange = spec.range,
+                    activeColor = colors.accent
+                )
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = { sliderVal = spec.default }) {
+                    Text("Reset to Default")
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        spec.onApply(sliderVal)
-                        activeSlider = null
-                    }
-                ) { Text("OK") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            sliderVal = spec.default
-                        }
-                    ) { Text("Reset") }
-                    TextButton(onClick = { activeSlider = null }) { Text("Cancel") }
-                }
-            },
-        )
+            }
+        }
     }
 
     activeColorTarget?.let { target ->

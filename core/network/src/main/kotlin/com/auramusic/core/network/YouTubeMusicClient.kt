@@ -362,6 +362,9 @@ class YouTubeMusicClient @Inject constructor(
         return result
     }
 
+    private val studioAudioVideoIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val musicVideoIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private val strongVersionModifiers = setOf(
         "live", "cover", "remix", "karaoke", "slowed", "reverb",
         "8d", "nightcore", "sped up", "mashup", "extended", "instrumental"
@@ -389,6 +392,11 @@ class YouTubeMusicClient @Inject constructor(
             }
             if (track.album.isNotBlank()) score += 4
             if (track.durationMs > 0L) score += 5
+            val vid = track.videoId
+            if (vid != null) {
+                if (vid in studioAudioVideoIds) score += 40
+                if (vid in musicVideoIds && !lowerQuery.contains("video")) score -= 45
+            }
             score
         }
     }
@@ -465,6 +473,11 @@ class YouTubeMusicClient @Inject constructor(
                 } else if (candHas && targetHas) {
                     score += 18.0
                 }
+            }
+            val vid = cand.videoId
+            if (vid != null) {
+                if (vid in studioAudioVideoIds) score += 40.0
+                if (vid in musicVideoIds && !lowerTarget.contains("video")) score -= 45.0
             }
             cand to score
         }
@@ -972,6 +985,29 @@ class YouTubeMusicClient @Inject constructor(
         val album = secondaryRuns.drop(1).firstOrNull { !it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) } ?: ""
         val durationMs = durationText?.let { parseDurationMs(it) } ?: 0L
         val artworkUrl = extractThumbnailUrl(obj["thumbnail"])
+
+        val watchEp = obj["overlay"]?.jsonObject
+            ?.get("musicItemThumbnailOverlayRenderer")?.jsonObject
+            ?.get("content")?.jsonObject
+            ?.get("musicPlayButtonRenderer")?.jsonObject
+            ?.get("playNavigationEndpoint")?.jsonObject
+            ?.get("watchEndpoint")?.jsonObject
+            ?: flexColumns.getOrNull(0)?.jsonObject
+                ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
+                ?.get("text")?.jsonObject
+                ?.get("runs")?.jsonArray
+                ?.firstOrNull()?.jsonObject
+                ?.get("navigationEndpoint")?.jsonObject
+                ?.get("watchEndpoint")?.jsonObject
+        val mvType = watchEp?.get("watchEndpointMusicSupportedConfigs")?.jsonObject
+            ?.get("watchEndpointMusicConfig")?.jsonObject
+            ?.get("musicVideoType")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val hasVideoMeta = rawRuns.any { it.equals("Video", ignoreCase = true) || it.lowercase().endsWith(" views") }
+        if (mvType == "MUSIC_VIDEO_TYPE_ATV") {
+            studioAudioVideoIds.add(videoId)
+        } else if (mvType == "MUSIC_VIDEO_TYPE_OMV" || mvType == "MUSIC_VIDEO_TYPE_UGC" || (mvType.isBlank() && hasVideoMeta)) {
+            musicVideoIds.add(videoId)
+        }
 
         return Track(
             id = "ytm_$videoId",
