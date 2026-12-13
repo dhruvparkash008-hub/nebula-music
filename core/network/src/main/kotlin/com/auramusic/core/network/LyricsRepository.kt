@@ -52,7 +52,7 @@ class LyricsRepository @Inject constructor(
         private val LINE_TIMESTAMP_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?]""")
         private val WORD_TIMESTAMP_REGEX = Regex("""<(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?>\s*([^<]+)""")
         private val NOISE_BRACKETS_REGEX = Regex(
-            """\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|lyrics?|lyric\s*video|audio|hd|4k|remaster(?:ed)?(?:\s*\d{4})?|explicit|clean|live(?:\s+at\s+[^\)\]]+)?|feat\.?\s+[^\)\]]+|ft\.?\s+[^\)\]]+)\s*[\)\]]""",
+            """\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|lyrics?|lyric\s*video|audio|hd|4k|remaster(?:ed)?(?:\s*\d{4})?|explicit|clean|live(?:\s+at\s+[^\)\]]+)?|from\s+["“']?[^\)\]]+|movie:\s*[^\)\]]+|feat\.?\s+[^\)\]]+|ft\.?\s+[^\)\]]+)\s*[\)\]]""",
             RegexOption.IGNORE_CASE
         )
         private val FEAT_SUFFIX_REGEX = Regex("""\s+(?:feat\.?|ft\.?)\s+.+$""", RegexOption.IGNORE_CASE)

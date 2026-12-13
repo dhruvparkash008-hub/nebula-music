@@ -260,7 +260,7 @@ class YouTubeMusicClient @Inject constructor(
             }
 
             val combinedTracks = deduplicateTracks(
-                (responsiveTracks + songTracks).distinctBy { it.videoId ?: it.id }
+                (songTracks + responsiveTracks).distinctBy { it.videoId ?: it.id }
             )
 
             CategorizedSearchResult(
@@ -470,9 +470,18 @@ class YouTubeMusicClient @Inject constructor(
                 }
                 val root = postInnerTube("browse", body, InnerTubeClient.WEB_REMIX)
                 if (root != null) {
+                    val headerArtist = extractHeaderArtist(root)
                     val items = mutableListOf<JsonObject>()
                     collectObjectsByKey(root, "musicResponsiveListItemRenderer", items)
-                    result = deduplicateTracks(items.mapNotNull { parseResponsiveTrack(it) })
+                    result = deduplicateTracks(
+                        items.mapNotNull { parseResponsiveTrack(it) }.map { track ->
+                            if (headerArtist != null && (track.artist.isBlank() || track.artist == "Unknown Artist")) {
+                                track.copy(artist = headerArtist)
+                            } else {
+                                track
+                            }
+                        }
+                    )
                 }
                 if (result.isEmpty()) {
                     val nextBody = buildContextBody(InnerTubeClient.WEB_REMIX) {
@@ -830,7 +839,9 @@ class YouTubeMusicClient @Inject constructor(
             ?.takeIf { it.isNotBlank() }
             ?: return null
 
-        val ignoredMeta = setOf("song", "video", "single", "ep", "album", "playlist", "artist", "podcast", "episode", "•", "&", ",", "|")
+        val artist = extractArtistFromFlexColumns(flexColumns)
+            ?: inferArtistFromTitle(title)
+            ?: "Unknown Artist"
         val rawRuns = (1..2).flatMap { colIdx ->
             flexColumns.getOrNull(colIdx)?.jsonObject
                 ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
@@ -839,16 +850,7 @@ class YouTubeMusicClient @Inject constructor(
                 ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull?.trim() }
                 ?: emptyList()
         }
-        val secondaryRuns = rawRuns.filter { run ->
-            val lower = run.lowercase()
-            run.isNotBlank() &&
-                lower !in ignoredMeta &&
-                !lower.endsWith(" views") &&
-                !lower.endsWith(" plays")
-        }
-
-        val artist = secondaryRuns.firstOrNull { !it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
-            ?: "Unknown Artist"
+        val secondaryRuns = cleanMetadataRuns(rawRuns)
         val durationText = rawRuns.lastOrNull { it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
         val album = secondaryRuns.drop(1).firstOrNull { !it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) } ?: ""
         val durationMs = durationText?.let { parseDurationMs(it) } ?: 0L
@@ -876,11 +878,20 @@ class YouTubeMusicClient @Inject constructor(
             ?.get("videoId")?.jsonPrimitive?.contentOrNull
             ?: return null
         val title = extractRunsText(obj["title"]).takeIf { it.isNotBlank() } ?: return null
-        val artist = extractRunsText(obj["subtitle"]).ifBlank { "Unknown Artist" }
+        val artist = extractArtistFromElement(obj["subtitle"])
+            ?: inferArtistFromTitle(title)
+            ?: "Unknown Artist"
+        val subtitleRuns = (obj["subtitle"] as? JsonObject)
+            ?.get("runs")?.let { it as? JsonArray }
+            ?.mapNotNull { (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull?.trim() }
+            .orEmpty()
+        val durationMs = subtitleRuns.lastOrNull { it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
+            ?.let { parseDurationMs(it) } ?: 0L
         return Track(
             id = "ytm_$videoId",
             title = title,
             artist = artist,
+            durationMs = durationMs,
             artworkUrl = extractThumbnailUrl(obj["thumbnailRenderer"]),
             sourceType = AudioSourceType.YOUTUBE_MUSIC,
             videoId = videoId
@@ -913,9 +924,10 @@ class YouTubeMusicClient @Inject constructor(
     private fun parsePanelTrack(obj: JsonObject): Track? {
         val videoId = obj["videoId"]?.jsonPrimitive?.contentOrNull ?: return null
         val title = extractRunsText(obj["title"]).takeIf { it.isNotBlank() } ?: return null
-        val artist = extractRunsText(obj["shortBylineText"]).ifBlank {
-            extractRunsText(obj["longBylineText"]).ifBlank { "Unknown Artist" }
-        }
+        val artist = extractArtistFromElement(obj["shortBylineText"])
+            ?: extractArtistFromElement(obj["longBylineText"])
+            ?: inferArtistFromTitle(title)
+            ?: "Unknown Artist"
         val durationText = extractRunsText(obj["lengthText"])
         return Track(
             id = "ytm_$videoId",
@@ -926,6 +938,122 @@ class YouTubeMusicClient @Inject constructor(
             sourceType = AudioSourceType.YOUTUBE_MUSIC,
             videoId = videoId
         )
+    }
+
+    private fun extractArtistFromFlexColumns(flexColumns: JsonArray): String? {
+        for (colIdx in 1 until flexColumns.size) {
+            val textObj = flexColumns[colIdx].jsonObject["musicResponsiveListItemFlexColumnRenderer"]
+                ?.jsonObject?.get("text")
+            val artist = extractArtistFromElement(textObj)
+            if (!artist.isNullOrBlank()) return artist
+        }
+        return null
+    }
+
+    private fun extractHeaderArtist(root: JsonObject): String? {
+        val headers = mutableListOf<JsonObject>()
+        collectObjectsByKey(root, "musicResponsiveHeaderRenderer", headers)
+        collectObjectsByKey(root, "musicDetailHeaderRenderer", headers)
+        for (header in headers) {
+            extractArtistFromElement(header["straplineTextOne"])?.let { return it }
+            extractArtistFromElement(header["subtitle"])?.let { return it }
+        }
+        return null
+    }
+
+    private fun extractArtistFromElement(element: JsonElement?): String? {
+        val obj = element as? JsonObject ?: return null
+        val runs = obj["runs"] as? JsonArray
+        if (runs != null) {
+            // Prefer runs linked to an artist channel (UC...) or MUSIC_PAGE_TYPE_ARTIST
+            val linkedArtists = runs.mapNotNull { runEl ->
+                val runObj = runEl as? JsonObject ?: return@mapNotNull null
+                val text = runObj["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val browseEndpoint = runObj["navigationEndpoint"]?.jsonObject
+                    ?.get("browseEndpoint")?.jsonObject
+                val browseId = browseEndpoint?.get("browseId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val pageType = browseEndpoint
+                    ?.get("browseEndpointContextSupportedConfigs")?.jsonObject
+                    ?.get("browseEndpointContextMusicConfig")?.jsonObject
+                    ?.get("pageType")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val isArtistLink = browseId.startsWith("UC") ||
+                    browseId.startsWith("FEmusic") ||
+                    pageType == "MUSIC_PAGE_TYPE_ARTIST"
+                if (text.isNotBlank() && isArtistLink) {
+                    text.replace(" - Topic", "", ignoreCase = true).trim()
+                } else {
+                    null
+                }
+            }
+            if (linkedArtists.isNotEmpty()) {
+                return linkedArtists.distinct().joinToString(", ")
+            }
+            // Fallback to unlinked text runs, excluding runs explicitly linked to albums/playlists
+            val unlinkedNonAlbumRuns = runs.mapNotNull { runEl ->
+                val runObj = runEl as? JsonObject ?: return@mapNotNull null
+                val browseEndpoint = runObj["navigationEndpoint"]?.jsonObject
+                    ?.get("browseEndpoint")?.jsonObject
+                val browseId = browseEndpoint?.get("browseId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val pageType = browseEndpoint
+                    ?.get("browseEndpointContextSupportedConfigs")?.jsonObject
+                    ?.get("browseEndpointContextMusicConfig")?.jsonObject
+                    ?.get("pageType")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val isAlbumOrPlaylist = browseId.startsWith("MPRE") ||
+                    browseId.startsWith("OLAK") ||
+                    browseId.startsWith("VL") ||
+                    browseId.startsWith("PL") ||
+                    browseId.startsWith("RDCLAK") ||
+                    pageType == "MUSIC_PAGE_TYPE_ALBUM" ||
+                    pageType == "MUSIC_PAGE_TYPE_PLAYLIST"
+                if (isAlbumOrPlaylist) return@mapNotNull null
+                runObj["text"]?.jsonPrimitive?.contentOrNull?.trim()
+            }
+            val cleaned = cleanMetadataRuns(unlinkedNonAlbumRuns)
+            cleaned.firstOrNull { !it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
+                ?.replace(" - Topic", "", ignoreCase = true)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+        val simple = obj["simpleText"]?.jsonPrimitive?.contentOrNull?.trim()
+        if (!simple.isNullOrBlank()) {
+            val parts = simple.split("•", "|").map { it.trim() }
+            val cleaned = cleanMetadataRuns(parts)
+            cleaned.firstOrNull { !it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
+                ?.replace(" - Topic", "", ignoreCase = true)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+        return null
+    }
+
+    private fun cleanMetadataRuns(rawRuns: List<String>): List<String> {
+        val ignoredMeta = setOf(
+            "song", "video", "single", "ep", "album", "playlist", "artist",
+            "podcast", "episode", "explicit", "e", "•", "&", ",", "|", "-"
+        )
+        return rawRuns.filter { run ->
+            val lower = run.lowercase()
+            run.isNotBlank() &&
+                lower !in ignoredMeta &&
+                !lower.endsWith(" views") &&
+                !lower.endsWith(" plays") &&
+                !lower.endsWith(" streams") &&
+                !lower.endsWith(" likes") &&
+                !lower.endsWith(" subscribers") &&
+                !lower.endsWith(" listeners") &&
+                !lower.matches(Regex("\\d{4}")) &&
+                !lower.matches(Regex("\\d+\\s+(?:tracks?|songs?|minutes?|hours?)"))
+        }
+    }
+
+    private fun inferArtistFromTitle(title: String): String? {
+        val dashIdx = title.indexOf(" - ")
+        if (dashIdx > 1) {
+            return title.substring(0, dashIdx).trim().takeIf { it.isNotBlank() }
+        }
+        return null
     }
 
     private fun extractRunsText(element: JsonElement?): String {

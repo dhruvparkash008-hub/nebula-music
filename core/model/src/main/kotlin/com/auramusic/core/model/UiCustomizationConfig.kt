@@ -36,14 +36,14 @@ enum class ArtworkStyle(val displayName: String) {
 
 enum class AuraFontPreset(val displayName: String) {
     SYSTEM_DEFAULT("SF Pro Display"),
-    MODERN_SANS("Plus Jakarta Sans"),
-    EDITORIAL_SERIF("Instrument Serif"),
-    TECH_MONO("JetBrains Mono"),
-    ROUNDED_CLEAN("Space Grotesk")
+    EDITORIAL_SERIF("Serif"),
+    TECH_MONO("Monospace"),
+    ROUNDED_CLEAN("Rounded"),
+    CLASSIC_SANS("Clean Sans")
 }
 
 enum class BackgroundStyle(val displayName: String) {
-    GALAXY_WALLPAPER("Galaxy Wallpaper"),
+    DARK_GRADIENT("Cool Dark Gradient"),
     NEBULA_GRADIENT("Nebula Gradient"),
     STATIC_OBSIDIAN("Static Obsidian")
 }
@@ -59,7 +59,7 @@ data class UiCustomizationConfig(
     val cardCornerRadiusDp: Float = 18f,
     val meshAnimationSpeed: Float = 1.0f,
     val artworkStyle: ArtworkStyle = ArtworkStyle.ROUNDED_CARD,
-    val backgroundStyle: BackgroundStyle = BackgroundStyle.GALAXY_WALLPAPER,
+    val backgroundStyle: BackgroundStyle = BackgroundStyle.DARK_GRADIENT,
     val lyricsFontSizeSp: Float = 26f,
     val lyricsBlurEnabled: Boolean = true,
     val lyricsWordSyncEnabled: Boolean = true,

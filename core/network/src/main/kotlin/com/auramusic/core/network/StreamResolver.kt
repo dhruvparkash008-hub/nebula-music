@@ -49,7 +49,8 @@ data class ResolvedStream(
     val bitrateKbps: Int,
     val sampleRateHz: Int,
     val bitDepth: Int,
-    val isLossless: Boolean
+    val isLossless: Boolean,
+    val headers: Map<String, String> = emptyMap()
 )
 
 interface StreamResolver {
@@ -303,7 +304,8 @@ class StreamResolverImpl @Inject constructor(
                     bitrateKbps = kbps,
                     sampleRateHz = if (codec == "AAC") 44100 else 48000,
                     bitDepth = 16,
-                    isLossless = false
+                    isLossless = false,
+                    headers = extracted.headers
                 )
             }
             excluded += extracted.profileId

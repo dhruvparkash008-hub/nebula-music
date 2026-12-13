@@ -72,6 +72,10 @@ class AddonManager @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    var lastFailureReason: String? = null
+        private set
+
     val addons: StateFlow<List<MusicAddon>> = context.addonsDataStore.data
         .map { prefs -> decodeAddons(prefs[Keys.ADDONS_JSON]) }
         .stateIn(
@@ -86,7 +90,14 @@ class AddonManager @Inject constructor(
         endpointUrl: String,
         supportsLossless: Boolean = true
     ): MusicAddon = withContext(Dispatchers.IO) {
-        val cleanEndpoint = endpointUrl.trim().trimEnd('/')
+        val trimmed = endpointUrl.trim().trimEnd('/')
+        val cleanEndpoint = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
         var created: MusicAddon? = null
         context.addonsDataStore.edit { prefs ->
             val current = decodeAddons(prefs[Keys.ADDONS_JSON])
@@ -134,19 +145,33 @@ class AddonManager @Inject constructor(
      * and flexible JSON payloads (`url`, `streamUrl`, `stream_url`, `audioUrl`, `data.url`, etc.).
      */
     suspend fun resolveLosslessStream(track: Track): ResolvedStream? = withContext(Dispatchers.IO) {
+        lastFailureReason = null
         val currentAddons = decodeAddons(context.addonsDataStore.data.first()[Keys.ADDONS_JSON])
         val enabledAddons = currentAddons
             .filter { it.enabled && it.endpointUrl.isNotBlank() }
             .sortedBy { it.priority }
+        if (enabledAddons.isEmpty()) {
+            lastFailureReason = "No enabled FLAC/lossless add-on found."
+            return@withContext null
+        }
 
-        val encTitle = URLEncoder.encode(track.title, "UTF-8")
-        val encArtist = URLEncoder.encode(track.artist, "UTF-8")
+        val cleanTitle = cleanQueryTitle(track.title)
+        val cleanArtist = cleanQueryArtist(track.artist)
+        val encTitle = URLEncoder.encode(cleanTitle, "UTF-8")
+        val encArtist = URLEncoder.encode(cleanArtist, "UTF-8")
         val encVideoId = URLEncoder.encode(track.videoId.orEmpty(), "UTF-8")
-        val encQuery = URLEncoder.encode("${track.artist} ${track.title}".trim(), "UTF-8")
+        val encQuery = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
+
+        val failures = mutableListOf<String>()
 
         for (addon in enabledAddons) {
-            val rawEndpoint = addon.endpointUrl.trim()
-            if (!isSafeExternalHttpsUrl(rawEndpoint)) continue
+            val rawEndpoint = addon.endpointUrl.trim().let { raw ->
+                if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw"
+            }
+            if (!isSafeExternalHttpsUrl(rawEndpoint)) {
+                failures.add("${addon.name}: insecure HTTP blocked (use HTTPS)")
+                continue
+            }
             if (rawEndpoint.contains("{title}") || rawEndpoint.contains("{artist}") || rawEndpoint.contains("{videoId}") || rawEndpoint.contains("{query}")) {
                 val templated = rawEndpoint
                     .replace("{title}", encTitle)
@@ -154,6 +179,7 @@ class AddonManager @Inject constructor(
                     .replace("{videoId}", encVideoId)
                     .replace("{query}", encQuery)
                 queryAddonUrl(templated, addon)?.let { return@withContext it }
+                failures.add("${addon.name}: templated endpoint returned no stream")
                 continue
             }
 
@@ -172,10 +198,10 @@ class AddonManager @Inject constructor(
                 val resolved = runCatching {
                     val response = httpClient.get(candidate) {
                         header("User-Agent", "AuraMusic/1.0 (Android)")
-                        if (!candidate.contains("title=")) parameter("title", track.title)
-                        if (!candidate.contains("artist=")) parameter("artist", track.artist)
+                        if (!candidate.contains("title=")) parameter("title", cleanTitle)
+                        if (!candidate.contains("artist=")) parameter("artist", cleanArtist)
                         if (!candidate.contains("videoId=")) parameter("videoId", track.videoId.orEmpty())
-                        if (!candidate.contains("q=")) parameter("q", "${track.artist} ${track.title}".trim())
+                        if (!candidate.contains("q=")) parameter("q", "$cleanArtist $cleanTitle".trim())
                     }
                     if (!response.status.isSuccess()) return@runCatching null
                     val body = response.bodyAsText().trim()
@@ -186,40 +212,85 @@ class AddonManager @Inject constructor(
             }
 
             // Fallback: BitChord-style HiFi / Tidal API (/search/?s=... -> /track/?id=...&quality=LOSSLESS)
-            val hifiResolved = resolveViaHifiApi(baseUrl, track, addon)
+            val hifiResolved = resolveViaHifiApi(baseUrl, cleanTitle, cleanArtist, addon, failures)
             if (hifiResolved != null) return@withContext hifiResolved
+        }
+        lastFailureReason = failures.joinToString("; ").ifBlank {
+            "Configured add-ons did not return a playable FLAC stream for \"$cleanTitle\"."
         }
         null
     }
 
+    private fun cleanQueryTitle(raw: String): String = raw
+        .replace(
+            Regex("""\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|lyrics?|audio|hd|4k|from\s+["“']?[^\)\]]+|movie:\s*[^\)\]]+|feat\.?\s+[^\)\]]+|ft\.?\s+[^\)\]]+)\s*[\)\]]""", RegexOption.IGNORE_CASE),
+            ""
+        )
+        .replace(Regex("""\s+(?:feat\.?|ft\.?)\s+.+$""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s{2,}"""), " ")
+        .trim()
+        .ifBlank { raw.trim() }
+
+    private fun cleanQueryArtist(raw: String): String = raw
+        .substringBefore(",")
+        .substringBefore("&")
+        .replace(" - Topic", "", ignoreCase = true)
+        .replace("Unknown Artist", "", ignoreCase = true)
+        .trim()
+
     private suspend fun resolveViaHifiApi(
         baseUrl: String,
-        track: Track,
-        addon: MusicAddon
+        cleanTitle: String,
+        cleanArtist: String,
+        addon: MusicAddon,
+        failures: MutableList<String>
     ): ResolvedStream? = runCatching {
-        val searchQuery = "${track.artist} ${track.title}".trim()
-        val searchUrl = "$baseUrl/search/"
-        val searchResponse = httpClient.get(searchUrl) {
+        val searchQuery = "$cleanArtist $cleanTitle".trim().ifBlank { cleanTitle }
+        val searchResponse = httpClient.get("$baseUrl/search/") {
             header("User-Agent", "AuraMusic/1.0 (Android)")
             parameter("s", searchQuery)
         }
-        if (!searchResponse.status.isSuccess()) return@runCatching null
-        val searchJson = runCatching { json.parseToJsonElement(searchResponse.bodyAsText()) }.getOrNull() ?: return@runCatching null
-        val rootObj = searchJson as? JsonObject ?: return@runCatching null
-        val dataObj = rootObj["data"] as? JsonObject ?: rootObj
-        val items = (dataObj["items"] as? JsonArray) ?: (rootObj["items"] as? JsonArray) ?: return@runCatching null
-        val firstItem = items.firstOrNull() as? JsonObject ?: return@runCatching null
-        val trackId = (firstItem["id"] as? JsonPrimitive)?.contentOrNull ?: return@runCatching null
-
-        val quality = if (addon.supportsLossless) "LOSSLESS" else "HIGH"
-        val trackResponse = httpClient.get("$baseUrl/track/") {
-            header("User-Agent", "AuraMusic/1.0 (Android)")
-            parameter("id", trackId)
-            parameter("quality", quality)
+        if (!searchResponse.status.isSuccess()) {
+            failures.add("${addon.name}: /search/ HTTP ${searchResponse.status.value}")
+            return@runCatching null
         }
-        if (!trackResponse.status.isSuccess()) return@runCatching null
-        parseAddonBody(trackResponse.bodyAsText().trim(), addon)
-    }.getOrNull()
+        val searchJson = runCatching { json.parseToJsonElement(searchResponse.bodyAsText()) }.getOrNull()
+        val items = when (searchJson) {
+            is JsonArray -> searchJson
+            is JsonObject -> {
+                val dataObj = searchJson["data"] as? JsonObject ?: searchJson
+                (dataObj["items"] as? JsonArray)
+                    ?: ((dataObj["tracks"] as? JsonObject)?.get("items") as? JsonArray)
+                    ?: ((searchJson["tracks"] as? JsonObject)?.get("items") as? JsonArray)
+                    ?: (searchJson["items"] as? JsonArray)
+                    ?: (searchJson["results"] as? JsonArray)
+            }
+            else -> null
+        }
+        val firstItem = items?.firstOrNull() as? JsonObject
+        val trackId = (firstItem?.get("id") as? JsonPrimitive)?.contentOrNull
+        if (trackId == null) {
+            failures.add("${addon.name}: no match for \"$searchQuery\"")
+            return@runCatching null
+        }
+
+        val qualities = if (addon.supportsLossless) listOf("HI_RES_LOSSLESS", "LOSSLESS") else listOf("HIGH")
+        for (quality in qualities) {
+            val trackResponse = httpClient.get("$baseUrl/track/") {
+                header("User-Agent", "AuraMusic/1.0 (Android)")
+                parameter("id", trackId)
+                parameter("quality", quality)
+            }
+            if (!trackResponse.status.isSuccess()) continue
+            val parsed = parseAddonBody(trackResponse.bodyAsText().trim(), addon)
+            if (parsed != null) return@runCatching parsed
+        }
+        failures.add("${addon.name}: /track/ returned no stream for id=$trackId")
+        null
+    }.getOrElse { err ->
+        failures.add("${addon.name}: ${err.message ?: "network error"}")
+        null
+    }
 
     private suspend fun queryAddonUrl(url: String, addon: MusicAddon): ResolvedStream? = runCatching {
         val response = httpClient.get(url) {

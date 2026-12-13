@@ -83,15 +83,15 @@ object AuraSettingsDataStore {
     fun stopTaskRemoved(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_STOP_TASK_REMOVED] ?: false }
     fun nerdStats(ctx: Context): Flow<Boolean>    = ctx.settingsDataStore.data.map { it[KEY_NERD_STATS] ?: false }
     fun glassBlurRadius(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_BLUR_RADIUS] ?: 8f }
-    fun glassLensHeight(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_LENS_HEIGHT] ?: 0.5f }
-    fun glassLensAmount(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_LENS_AMOUNT] ?: 0.5f }
-    fun glassOpacity(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_OPACITY] ?: 0.4f }
+    fun glassLensHeight(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_LENS_HEIGHT] ?: 0.55f }
+    fun glassLensAmount(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_LENS_AMOUNT] ?: 0.6f }
+    fun glassOpacity(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_OPACITY] ?: 0.10f }
     fun glassChromatic(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_CHROMATIC] ?: true }
     fun glassDepth(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_DEPTH] ?: true }
     fun glassPlayer(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_PLAYER] ?: true }
     fun glassMiniPlayer(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_MINIPLAYER] ?: true }
     fun glassNavBar(ctx: Context): Flow<Boolean> = ctx.settingsDataStore.data.map { it[KEY_GLASS_NAVBAR] ?: true }
-    fun glassVibrancy(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_VIBRANCY] ?: 1f }
+    fun glassVibrancy(ctx: Context): Flow<Float> = ctx.settingsDataStore.data.map { it[KEY_GLASS_VIBRANCY] ?: 1.2f }
     fun glassTintColor(ctx: Context): Flow<Int> = ctx.settingsDataStore.data.map { it[KEY_GLASS_TINT_COLOR] ?: 0 }
     fun glassTextColor(ctx: Context): Flow<Int> = ctx.settingsDataStore.data.map { it[KEY_GLASS_TEXT_COLOR] ?: 0 }
 

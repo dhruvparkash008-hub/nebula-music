@@ -147,6 +147,7 @@ import com.auramusic.core.model.LyricsResult
 import com.auramusic.core.model.PlaybackAudioInfo
 import com.auramusic.core.model.SleepTimerOption
 import com.auramusic.core.model.Track
+import com.auramusic.core.ui.backdrop.backdrops.layerBackdrop
 import com.auramusic.core.ui.components.AuraArtwork
 import com.auramusic.core.ui.components.TrackRow
 import com.auramusic.core.ui.glass.GlassComponent
@@ -380,16 +381,30 @@ fun NowPlayingSheet(
                 alpha = dockFade.coerceAtLeast(if (docking) 1f / 255f else 1f)
             }
     ) {
+        val playerBackdrop = com.auramusic.core.ui.backdrop.backdrops.rememberLayerBackdrop {
+            drawRect(Color(0xFF0A0D16))
+            drawContent()
+        }
         // 1. Dynamic artwork mesh backdrop (pauses cleanly when overlays are open)
         MeshGradientBackground(
             artworkUrl = track.artworkUrl,
             paused = showPlayerOptionsMenu || showAudioOutputSheet || showSleepDialog,
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (echoGlass.globalEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        Modifier.layerBackdrop(playerBackdrop)
+                    } else {
+                        Modifier
+                    }
+                )
                 .hazeSource(state = hazeState)
         )
 
         // 2. Responsive Layout (Portrait 1-column vs Landscape/Tablet 2-column)
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.auramusic.core.ui.glass.LocalAppBackdrop provides playerBackdrop
+        ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpandedLayout = maxWidth >= 600.dp
 
@@ -920,6 +935,7 @@ fun NowPlayingSheet(
                     }
                 }
             }
+        }
         }
 
         // 4. BitChord Frosted Glass Options Menu Overlay

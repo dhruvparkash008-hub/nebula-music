@@ -254,6 +254,27 @@ class AuraViewModel @Inject constructor(
         observeLyricsAndTrackEvents()
         observeIntegrationsFlags()
         observeSmartFade()
+        observeDownloadFailures()
+    }
+
+    private fun observeDownloadFailures() {
+        val reportedFailedIds = mutableSetOf<String>()
+        viewModelScope.launch {
+            downloadProgress.collectLatest { map ->
+                map.values.forEach { progress ->
+                    if (progress.status == com.auramusic.core.model.DownloadStatus.FAILED) {
+                        if (reportedFailedIds.add(progress.trackId)) {
+                            _errorDialogMessage.value = "Download Failed" to
+                                "Could not download \"${progress.title}\". Please check your internet connection or try again."
+                        }
+                    } else if (progress.status == com.auramusic.core.model.DownloadStatus.DOWNLOADING ||
+                        progress.status == com.auramusic.core.model.DownloadStatus.COMPLETED
+                    ) {
+                        reportedFailedIds.remove(progress.trackId)
+                    }
+                }
+            }
+        }
     }
 
     private fun observeSmartFade() {
@@ -508,8 +529,11 @@ class AuraViewModel @Inject constructor(
                         }
                         _statusMessage.value = "Upgraded to ${hiStream.codec} (${hiStream.bitrateKbps} kbps)"
                     } else {
-                        _errorDialogMessage.value = "Lossless Unavailable" to
-                            "No external FLAC/Hi-Res provider is configured for \"${track.title}\". You can add a custom lossless endpoint in Settings -> Audio Quality -> Sources."
+                        val addonReason = addonManager.lastFailureReason
+                        _errorDialogMessage.value = "Lossless Unavailable" to (
+                            addonReason
+                                ?: "No external FLAC/Hi-Res provider is configured for \"${track.title}\". You can add a custom lossless endpoint in Settings -> Audio Quality -> Sources."
+                            )
                     }
                 }
             }.onFailure { err ->

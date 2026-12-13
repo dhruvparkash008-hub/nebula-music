@@ -338,6 +338,7 @@ class PlaybackController @Inject constructor(
                 controller.replaceMediaItem(idx, directItem)
                 controller.seekTo(idx, pos)
                 if (wasPlaying) controller.play()
+                syncPositionAndDuration()
                 audioOutputMonitor.updateVerifiedFormat(
                     track,
                     VerifiedAudioFormat(
@@ -504,7 +505,7 @@ class PlaybackController @Inject constructor(
 
     companion object {
         private const val TAG = "PlaybackController"
-        private const val POSITION_POLL_INTERVAL_MS = 250L
+        private const val POSITION_POLL_INTERVAL_MS = 50L
         private const val RESTART_THRESHOLD_MS = 3_000L
         private const val SLEEP_TIMER_TICK_MS = 1_000L
         private const val MIN_PLAYBACK_SPEED = 0.5f

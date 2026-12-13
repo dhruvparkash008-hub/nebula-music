@@ -351,10 +351,10 @@ object AuraFonts {
 fun buildAuraTypography(fontPreset: AuraFontPreset): Typography {
     val (displayFamily, bodyFamily, extraTracking) = when (fontPreset) {
         AuraFontPreset.SYSTEM_DEFAULT -> Triple(AuraFonts.SfProDisplay, AuraFonts.SfProDisplay, -0.15f)
-        AuraFontPreset.MODERN_SANS -> Triple(AuraFonts.Jakarta, AuraFonts.Jakarta, 0f)
-        AuraFontPreset.EDITORIAL_SERIF -> Triple(AuraFonts.InstrumentSerif, AuraFonts.Jakarta, 0.15f)
+        AuraFontPreset.EDITORIAL_SERIF -> Triple(AuraFonts.InstrumentSerif, FontFamily.Serif, 0.1f)
         AuraFontPreset.TECH_MONO -> Triple(AuraFonts.JetBrainsMono, AuraFonts.JetBrainsMono, -0.25f)
-        AuraFontPreset.ROUNDED_CLEAN -> Triple(AuraFonts.SpaceGrotesk, AuraFonts.Jakarta, -0.1f)
+        AuraFontPreset.ROUNDED_CLEAN -> Triple(AuraFonts.SpaceGrotesk, AuraFonts.SfProDisplay, -0.1f)
+        AuraFontPreset.CLASSIC_SANS -> Triple(FontFamily.SansSerif, FontFamily.SansSerif, 0f)
     }
     return Typography(
         displaySmall = AuraTypography.displaySmall.copy(fontFamily = displayFamily, letterSpacing = (-0.5f + extraTracking).sp),

@@ -63,7 +63,7 @@ import com.auramusic.core.ui.components.NebulaLoadingIndicator
 import com.auramusic.core.ui.components.PlaylistHeroCard
 import com.auramusic.core.ui.components.TrackRow
 import com.auramusic.core.ui.glass.GlassCardSurface
-import com.auramusic.core.ui.theme.AuraFonts
+import com.auramusic.core.ui.glass.GlassSearchField
 import com.auramusic.core.ui.theme.AuraTheme
 
 private val SEARCH_SUGGESTIONS = listOf("Arijit Singh", "A.R. Rahman", "Diljit Dosanjh", "Lo-Fi Beats", "Sufi", "The Weeknd")
@@ -128,65 +128,30 @@ fun SearchScreen(
     ) {
         Text(
             text = "Search",
-            fontFamily = AuraFonts.InstrumentSerif,
-            fontSize = 38.sp,
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.Bold,
             color = AuraTheme.colors.textPrimary,
             modifier = Modifier.padding(
                 start = 20.dp,
                 end = 20.dp,
                 top = statusTop + 12.dp,
-                bottom = 6.dp
+                bottom = 8.dp
             )
         )
 
-        GlassCardSurface(
-            shape = RoundedCornerShape(18.dp),
-            showBorder = true,
+        GlassSearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            onSearch = {
+                keyboardController?.hide()
+                focusManager.clearFocus()
+                onSearch()
+            },
+            placeholder = "Search songs, artists, or local files",
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = {
-                    Text("Search songs, artists, or local files", color = AuraTheme.colors.textSecondary)
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = AuraTheme.colors.losslessGold
-                    )
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear search",
-                                tint = AuraTheme.colors.textSecondary
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    keyboardController?.hide()
-                    focusManager.clearFocus()
-                    onSearch()
-                }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedTextColor = AuraTheme.colors.textPrimary,
-                    unfocusedTextColor = AuraTheme.colors.textPrimary,
-                    cursorColor = AuraTheme.colors.accent
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        )
 
         val displayTracks = results.ifEmpty { categorizedResults.tracks }
         val hasAnyResults = displayTracks.isNotEmpty() ||

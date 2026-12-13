@@ -82,29 +82,42 @@ class BitChordLyricsProviders @Inject constructor(
 
         // 1. BiniLyrics (also gives us ISRC for lrc.red / LyricsPlus)
         val biniMatch = withTimeoutOrNull(4000L) { fetchBiniLyrics(track.id, cleanTitle, cleanArtist, durationMs, album) }
-        if (biniMatch?.second != null) return@withContext biniMatch.second
+        val biniLyrics = biniMatch?.second?.takeIf { matchesDuration(it, durationMs) }
+        if (biniLyrics != null) return@withContext biniLyrics
         val isrc = biniMatch?.first
 
         // 2. lrc.red by ISRC or search
-        withTimeoutOrNull(3500L) { fetchLrcRed(track.id, cleanTitle, cleanArtist, durationMs, isrc) }?.let { return@withContext it }
+        withTimeoutOrNull(3500L) { fetchLrcRed(track.id, cleanTitle, cleanArtist, durationMs, isrc) }
+            ?.takeIf { matchesDuration(it, durationMs) }
+            ?.let { return@withContext it }
 
         // 3. BetterLyrics (Apple TTML word/syllable-synced) + Portato
-        withTimeoutOrNull(3500L) { fetchBetterLyrics(track.id, cleanTitle, cleanArtist, durationSec, album) }?.let { return@withContext it }
+        withTimeoutOrNull(3500L) { fetchBetterLyrics(track.id, cleanTitle, cleanArtist, durationSec, album) }
+            ?.takeIf { matchesDuration(it, durationMs) }
+            ?.let { return@withContext it }
 
         // 4. LyricsPlus / YouLy+ (6-mirror race, syllable-synced)
-        withTimeoutOrNull(4500L) { fetchLyricsPlus(track.id, cleanTitle, cleanArtist, durationSec, album, isrc) }?.let { return@withContext it }
+        withTimeoutOrNull(4500L) { fetchLyricsPlus(track.id, cleanTitle, cleanArtist, durationSec, album, isrc) }
+            ?.takeIf { matchesDuration(it, durationMs) }
+            ?.let { return@withContext it }
 
         // 5. SimpMusic (keyed by YouTube videoId)
         val videoId = track.videoId?.takeIf { it.isNotBlank() }
         if (videoId != null) {
-            withTimeoutOrNull(3000L) { fetchSimpMusic(track.id, videoId, durationSec) }?.let { return@withContext it }
+            withTimeoutOrNull(3000L) { fetchSimpMusic(track.id, videoId, durationSec) }
+                ?.takeIf { matchesDuration(it, durationMs) }
+                ?.let { return@withContext it }
         }
 
         // 6. PaxSenix (public Apple Music route)
-        withTimeoutOrNull(3500L) { fetchPaxSenix(track.id, cleanTitle, cleanArtist, durationMs) }?.let { return@withContext it }
+        withTimeoutOrNull(3500L) { fetchPaxSenix(track.id, cleanTitle, cleanArtist, durationMs) }
+            ?.takeIf { matchesDuration(it, durationMs) }
+            ?.let { return@withContext it }
 
         // 7. Unison
-        withTimeoutOrNull(3000L) { fetchUnison(track.id, cleanTitle, cleanArtist, durationSec, album) }?.let { return@withContext it }
+        withTimeoutOrNull(3000L) { fetchUnison(track.id, cleanTitle, cleanArtist, durationSec, album) }
+            ?.takeIf { matchesDuration(it, durationMs) }
+            ?.let { return@withContext it }
 
         // 8. KuGou
         withTimeoutOrNull(4000L) { fetchKuGou(track.id, cleanTitle, cleanArtist, durationSec) }?.let { return@withContext it }
@@ -459,7 +472,8 @@ class BitChordLyricsProviders @Inject constructor(
                 )
             }
         }
-        return if (lines.isEmpty()) null else LyricsResult(trackId, "LyricsPlus", isSynced = true, isWordSynced = hasWords, lines = lines)
+        val sorted = lines.sortedBy { it.startTimeMs }
+        return if (sorted.isEmpty()) null else LyricsResult(trackId, "LyricsPlus", isSynced = true, isWordSynced = hasWords, lines = sorted)
     }
 
     private fun parseTtml(trackId: String, provider: String, ttml: String): LyricsResult? {
@@ -487,35 +501,55 @@ class BitChordLyricsProviders @Inject constructor(
                 lines += LyricLine(startTimeMs = pBegin, endTimeMs = pEnd.coerceAtLeast(pBegin + 300L), text = plain, words = words)
             }
         }
-        return if (lines.isEmpty()) null else LyricsResult(trackId, provider, isSynced = true, isWordSynced = anyWords, lines = lines)
+        val sorted = lines.sortedBy { it.startTimeMs }
+        return if (sorted.isEmpty()) null else LyricsResult(trackId, provider, isSynced = true, isWordSynced = anyWords, lines = sorted)
+    }
+
+    private fun matchesDuration(result: LyricsResult, durationMs: Long): Boolean {
+        if (!result.isSynced || durationMs <= 0L) return true
+        val lastLine = result.lines.lastOrNull() ?: return false
+        return lastLine.startTimeMs <= durationMs + 15_000L &&
+            lastLine.endTimeMs >= (durationMs - 45_000L).coerceAtLeast(5_000L)
     }
 
     private fun parseLrcOrEnhanced(trackId: String, provider: String, raw: String): LyricsResult? {
         val lines = mutableListOf<LyricLine>()
         var hasWords = false
         for (rawLine in raw.lines()) {
-            val lineMatch = LINE_TS_REGEX.find(rawLine) ?: continue
-            val startMs = parseLrcTimestamp(lineMatch.groupValues[1], lineMatch.groupValues[2], lineMatch.groupValues[3])
-            val content = rawLine.substring(lineMatch.range.last + 1).trim()
+            val lineMatches = LINE_TS_REGEX.findAll(rawLine).toList()
+            if (lineMatches.isEmpty()) continue
+            val content = rawLine.replace(LINE_TS_REGEX, "").trim()
+            if (content.isBlank()) continue
             val wordMatches = WORD_TS_REGEX.findAll(content).toList()
-            if (wordMatches.isNotEmpty()) {
-                hasWords = true
-                val words = wordMatches.mapIndexed { i, wm ->
-                    val wStart = parseLrcTimestamp(wm.groupValues[1], wm.groupValues[2], wm.groupValues[3])
-                    val wEnd = wordMatches.getOrNull(i + 1)?.let {
-                        parseLrcTimestamp(it.groupValues[1], it.groupValues[2], it.groupValues[3])
-                    } ?: (wStart + 400L)
-                    LyricWord(text = wm.groupValues[4].trim() + " ", startTimeMs = wStart, endTimeMs = wEnd)
+            for (lineMatch in lineMatches) {
+                val startMs = parseLrcTimestamp(lineMatch.groupValues[1], lineMatch.groupValues[2], lineMatch.groupValues[3])
+                if (wordMatches.isNotEmpty() && lineMatches.size == 1) {
+                    hasWords = true
+                    val words = wordMatches.mapIndexed { i, wm ->
+                        val wStart = parseLrcTimestamp(wm.groupValues[1], wm.groupValues[2], wm.groupValues[3])
+                        val wEnd = wordMatches.getOrNull(i + 1)?.let {
+                            parseLrcTimestamp(it.groupValues[1], it.groupValues[2], it.groupValues[3])
+                        } ?: (wStart + 400L)
+                        LyricWord(text = wm.groupValues[4].trim() + " ", startTimeMs = wStart, endTimeMs = wEnd)
+                    }
+                    val text = words.joinToString("") { it.text }.trim()
+                    if (text.isNotBlank()) lines += LyricLine(startTimeMs = startMs, endTimeMs = words.last().endTimeMs, text = text, words = words)
+                } else {
+                    val plainContent = if (wordMatches.isNotEmpty()) {
+                        content.replace(WORD_TS_REGEX) { it.groupValues[4] }.trim()
+                    } else {
+                        content
+                    }
+                    if (plainContent.isNotBlank()) {
+                        lines += LyricLine(startTimeMs = startMs, endTimeMs = startMs + 3500L, text = plainContent)
+                    }
                 }
-                val text = words.joinToString("") { it.text }.trim()
-                if (text.isNotBlank()) lines += LyricLine(startTimeMs = startMs, endTimeMs = words.last().endTimeMs, text = text, words = words)
-            } else if (content.isNotBlank()) {
-                lines += LyricLine(startTimeMs = startMs, endTimeMs = startMs + 3500L, text = content)
             }
         }
         if (lines.isEmpty()) return null
-        val sorted = lines.sortedBy { it.startTimeMs }.mapIndexed { idx, line ->
-            val nextStart = lines.getOrNull(idx + 1)?.startTimeMs
+        val sortedByStart = lines.sortedBy { it.startTimeMs }
+        val sorted = sortedByStart.mapIndexed { idx, line ->
+            val nextStart = sortedByStart.getOrNull(idx + 1)?.startTimeMs
             if (nextStart != null && nextStart > line.startTimeMs) line.copy(endTimeMs = nextStart) else line
         }
         return LyricsResult(trackId = trackId, provider = provider, isSynced = true, isWordSynced = hasWords, lines = sorted)

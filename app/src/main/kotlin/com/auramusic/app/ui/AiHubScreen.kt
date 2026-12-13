@@ -102,8 +102,8 @@ fun AiHubScreen(
                 Column {
                     Text(
                         text = "AI Hub",
-                        fontFamily = com.auramusic.core.ui.theme.AuraFonts.InstrumentSerif,
                         style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
                         color = AuraTheme.colors.textPrimary
                     )
                     Text(

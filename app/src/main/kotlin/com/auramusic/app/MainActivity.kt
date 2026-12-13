@@ -388,7 +388,7 @@ private fun AuraRootScreen(
     val glassBlur by AuraSettingsDataStore.glassBlurRadius(context).collectAsStateWithLifecycle(initialValue = 8f)
     val glassLensH by AuraSettingsDataStore.glassLensHeight(context).collectAsStateWithLifecycle(initialValue = 0.5f)
     val glassLensA by AuraSettingsDataStore.glassLensAmount(context).collectAsStateWithLifecycle(initialValue = 0.5f)
-    val glassOp by AuraSettingsDataStore.glassOpacity(context).collectAsStateWithLifecycle(initialValue = 0.4f)
+    val glassOp by AuraSettingsDataStore.glassOpacity(context).collectAsStateWithLifecycle(initialValue = 0.10f)
     val glassTintInt by AuraSettingsDataStore.glassTintColor(context).collectAsStateWithLifecycle(initialValue = 0)
     val glassTextInt by AuraSettingsDataStore.glassTextColor(context).collectAsStateWithLifecycle(initialValue = 0)
     val glassChrom by AuraSettingsDataStore.glassChromatic(context).collectAsStateWithLifecycle(initialValue = true)
@@ -446,17 +446,29 @@ private fun AuraRootScreen(
                 )
             Box(modifier = backdropCaptureMod) {
                 when (uiConfig.backgroundStyle) {
-                    BackgroundStyle.GALAXY_WALLPAPER -> {
-                        Image(
-                            painter = painterResource(id = R.drawable.nebula_galaxy_wallpaper),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                    BackgroundStyle.DARK_GRADIENT -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.25f))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xFF0E1526),
+                                            Color(0xFF0A0E19),
+                                            Color(0xFF06070B)
+                                        )
+                                    )
+                                )
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0xFF1B2B4B).copy(alpha = 0.42f),
+                                            Color.Transparent
+                                        ),
+                                        center = androidx.compose.ui.geometry.Offset(180f, 220f),
+                                        radius = 900f
+                                    )
+                                )
                         )
                     }
                     BackgroundStyle.NEBULA_GRADIENT -> {
@@ -1029,13 +1041,12 @@ private fun AuraRootScreen(
         }
 
         errorDialog?.let { (errTitle, errDetail) ->
-            AlertDialog(
+            com.auramusic.core.ui.glass.GlassDialog(
                 onDismissRequest = viewModel::clearErrorDialog,
-                title = { Text(errTitle) },
-                text = { Text(errDetail, color = AuraTheme.colors.textSecondary) },
-                confirmButton = {
-                    TextButton(onClick = viewModel::clearErrorDialog) { Text("OK") }
-                },
+                title = errTitle,
+                description = errDetail,
+                confirmLabel = "OK",
+                onConfirm = viewModel::clearErrorDialog
             )
         }
 
@@ -1049,25 +1060,15 @@ private fun AuraRootScreen(
         }
 
         availableUpdate?.let { update ->
-            AlertDialog(
+            com.auramusic.core.ui.glass.GlassDialog(
                 onDismissRequest = { availableUpdate = null },
-                title = { Text("Update Available (v${update.versionName})") },
-                text = {
-                    Text(
-                        text = update.releaseNotes.ifBlank { "A new version of Nebula Music is ready to download." }.take(500),
-                        color = AuraTheme.colors.textSecondary
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            GitHubUpdateChecker.startInAppUpdateDownload(context, update)
-                            availableUpdate = null
-                        }
-                    ) { Text("Update Now") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+                title = "Update Available (v${update.versionName})",
+                description = update.releaseNotes.ifBlank { "A new version of Nebula Music is ready to download." }.take(500),
+                dismissLabel = "Later",
+                confirmLabel = "Update Now",
+                onConfirm = {
+                    GitHubUpdateChecker.startInAppUpdateDownload(context, update)
+                    availableUpdate = null
                 }
             )
         }

@@ -158,7 +158,7 @@ fun LiquidGlassSurface(
     val auraColors = AuraTheme.colors
     val customization = LocalUiCustomization.current
     val mat = material ?: customization.liquidMaterial
-    val resolvedTint = tintColor ?: auraColors.glassFill.copy(alpha = (mat.tintAlpha + 0.16f).coerceIn(0.12f, 0.86f))
+    val resolvedTint = tintColor ?: auraColors.glassFill.copy(alpha = (mat.tintAlpha + 0.06f).coerceIn(0.08f, 0.55f))
     val resolvedBlur = (blurRadius ?: mat.blurDp.dp).coerceIn(4.dp, 26.dp)
     val resolvedRefraction = refractionStrength ?: customization.refractionStrength.coerceAtLeast(mat.refractionPx)
     val radiusPx = with(density) { cornerRadius.toPx() }

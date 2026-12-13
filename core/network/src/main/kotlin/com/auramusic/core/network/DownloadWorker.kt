@@ -94,11 +94,21 @@ class DownloadWorker @AssistedInject constructor(
 
         try {
             val resolved = streamResolver.resolveStream(track, quality)
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(resolved.uri)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")
                 .get()
-                .build()
+            var hasUserAgent = false
+            resolved.headers.forEach { (key, value) ->
+                if (key.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
+                requestBuilder.header(key, value)
+            }
+            if (!hasUserAgent) {
+                requestBuilder.header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+                )
+            }
+            val request = requestBuilder.build()
 
             okHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {

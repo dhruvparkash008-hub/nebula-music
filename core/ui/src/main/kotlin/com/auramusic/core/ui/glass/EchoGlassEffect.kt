@@ -37,11 +37,11 @@ enum class GlassComponent {
  */
 data class EchoGlassSettingsState(
     val globalEnabled: Boolean = true,
-    val vibrancy: Float = 1f,
+    val vibrancy: Float = 1.2f,
     val blurRadiusDp: Float = 8f,
-    val lensHeight: Float = 0.5f,
-    val lensAmount: Float = 0.5f,
-    val surfaceOpacity: Float = 0.4f,
+    val lensHeight: Float = 0.55f,
+    val lensAmount: Float = 0.6f,
+    val surfaceOpacity: Float = 0.10f,
     val surfaceTintColor: Color = Color.Unspecified,
     val textColor: Color = Color.Unspecified,
     val chromaticAberration: Boolean = true,
@@ -66,7 +66,7 @@ val LocalEchoGlassSettings = staticCompositionLocalOf { EchoGlassSettingsState()
  */
 val LocalAppBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
-private const val LENS_MAX_DP = 48f
+private const val LENS_MAX_DP = 24f
 private const val MIN_GLASS_RESOLUTION_SCALE = 0.33f
 private const val MAX_GLASS_RESOLUTION_SCALE = 0.5f
 private const val FULL_QUALITY_BLUR_DP = 8f
@@ -99,7 +99,7 @@ fun Modifier.echoLiquidGlass(
     val backdrop = LocalAppBackdrop.current
     val echoGlass = LocalEchoGlassSettings.current
     val auraColors = AuraTheme.colors
-    val adaptiveTint = if (auraColors.obsidian.luminance() > 0.5f) Color(0xFFFAFAFA) else Color(0xFF121212)
+    val adaptiveTint = if (auraColors.obsidian.luminance() > 0.5f) Color(0xFFFAFAFA) else Color(0xFFFFFFFF)
     val resolvedTint = when {
         tintColor != null && tintColor != Color.Unspecified -> tintColor
         echoGlass.surfaceTintColor != Color.Unspecified -> echoGlass.surfaceTintColor
@@ -116,8 +116,8 @@ fun Modifier.echoLiquidGlass(
     val resolutionScale = echoGlassResolutionScale(resolvedBlur)
     val density = LocalDensity.current
     val blurPx = with(density) { resolvedBlur.dp.toPx() } * resolutionScale
-    val effectiveLensHeight = if (echoGlass.lensHeight > 0f) echoGlass.lensHeight.coerceAtLeast(0.65f) else 0f
-    val effectiveLensAmount = if (echoGlass.lensAmount > 0f) echoGlass.lensAmount.coerceAtLeast(0.65f) else 0f
+    val effectiveLensHeight = echoGlass.lensHeight.coerceIn(0f, 1f)
+    val effectiveLensAmount = echoGlass.lensAmount.coerceIn(0f, 1f)
     val lensScale = interactiveScale.coerceIn(0.8f, 1.5f)
     val lensHeightPx = with(density) { (effectiveLensHeight * LENS_MAX_DP * lensScale).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (effectiveLensAmount * LENS_MAX_DP * lensScale).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale

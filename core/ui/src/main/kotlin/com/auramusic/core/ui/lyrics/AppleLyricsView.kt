@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +84,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+private val trackSyncOffsetsMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
 @Composable
 fun AppleLyricsView(
     lyrics: LyricsResult?,
@@ -116,8 +119,12 @@ fun AppleLyricsView(
     val glassTextColor = echoGlass.resolvedTextColor(auraColors.textPrimary)
 
     var isUserScrolling by remember { mutableStateOf(false) }
+    var syncOffsetMs by remember(lyrics.trackId) {
+        mutableLongStateOf(trackSyncOffsetsMs[lyrics.trackId] ?: 0L)
+    }
 
-    val currentPositionState = rememberUpdatedState(currentPositionMs)
+    val effectivePositionMs = (currentPositionMs + syncOffsetMs).coerceAtLeast(0L)
+    val currentPositionState = rememberUpdatedState(effectivePositionMs)
     val currentOnInteraction = rememberUpdatedState(onInteraction)
     val activeIndex by remember(lyrics.lines, lyrics.isSynced) {
         derivedStateOf {
@@ -151,7 +158,11 @@ fun AppleLyricsView(
     // Smooth auto-scroll to active line
     LaunchedEffect(activeIndex, isUserScrolling) {
         if (lyrics.isSynced && !isUserScrolling && activeIndex >= 0) {
-            val viewportHeight = listState.layoutInfo.viewportSize.height
+            var viewportHeight = listState.layoutInfo.viewportSize.height
+            if (viewportHeight <= 0) {
+                kotlinx.coroutines.yield()
+                viewportHeight = listState.layoutInfo.viewportSize.height
+            }
             val centerOffset = -(viewportHeight * 0.28f).toInt()
             listState.animateScrollToItem(
                 index = activeIndex,
@@ -194,7 +205,7 @@ fun AppleLyricsView(
                     isActive = isActive,
                     isSynced = lyrics.isSynced,
                     isWordSynced = lyrics.isWordSynced && customization.lyricsWordSyncEnabled,
-                    currentPositionMs = currentPositionMs,
+                    currentPositionMs = effectivePositionMs,
                     distanceFromActive = distance,
                     disableBlur = isUserScrolling || !lyrics.isSynced || !customization.lyricsBlurEnabled,
                     fontSizeSp = customization.lyricsFontSizeSp,
@@ -210,6 +221,62 @@ fun AppleLyricsView(
                         }
                     }
                 )
+            }
+        }
+
+        // Compact sync-offset pill (-0.1s / +0.1s) for fine-tuning track sync
+        if (lyrics.isSynced) {
+            LiquidGlassSurface(
+                hazeState = hazeState,
+                shape = RoundedCornerShape(18.dp),
+                cornerRadius = 18.dp,
+                tintColor = auraColors.glassFill,
+                blurRadius = customization.glassBlurDp.coerceAtMost(20f).dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "-0.1s",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = glassTextColor.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .clickable {
+                                onInteraction()
+                                syncOffsetMs = (syncOffsetMs - 100L).coerceIn(-3000L, 3000L)
+                                trackSyncOffsetsMs[lyrics.trackId] = syncOffsetMs
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = if (syncOffsetMs == 0L) "Sync" else String.format("%+.1fs", syncOffsetMs / 1000f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = glassTextColor,
+                        modifier = Modifier
+                            .clickable {
+                                onInteraction()
+                                syncOffsetMs = 0L
+                                trackSyncOffsetsMs.remove(lyrics.trackId)
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "+0.1s",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = glassTextColor.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .clickable {
+                                onInteraction()
+                                syncOffsetMs = (syncOffsetMs + 100L).coerceIn(-3000L, 3000L)
+                                trackSyncOffsetsMs[lyrics.trackId] = syncOffsetMs
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
 
