@@ -444,41 +444,58 @@ private fun AuraRootScreen(
                 .then(
                     if (uiConfig.progressiveTopBlur) Modifier.hazeSource(state = hazeState) else Modifier
                 )
+            val bgBackdrop = rememberLayerBackdrop {
+                drawRect(baseBg)
+                drawContent()
+            }
             Box(modifier = backdropCaptureMod) {
-                when (uiConfig.backgroundStyle) {
-                    BackgroundStyle.DARK_GRADIENT -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xFF0E1526),
-                                            Color(0xFF0A0E19),
-                                            Color(0xFF06070B)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (echoGlassState.globalEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.layerBackdrop(bgBackdrop)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    when (uiConfig.backgroundStyle) {
+                        BackgroundStyle.DARK_GRADIENT -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color(0xFF0E1526),
+                                                Color(0xFF0A0E19),
+                                                Color(0xFF06070B)
+                                            )
                                         )
                                     )
-                                )
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFF1B2B4B).copy(alpha = 0.42f),
-                                            Color.Transparent
-                                        ),
-                                        center = androidx.compose.ui.geometry.Offset(180f, 220f),
-                                        radius = 900f
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.radialGradient(
+                                            colors = listOf(
+                                                Color(0xFF1B2B4B).copy(alpha = 0.42f),
+                                                Color.Transparent
+                                            ),
+                                            center = androidx.compose.ui.geometry.Offset(180f, 220f),
+                                            radius = 900f
+                                        )
                                     )
-                                )
-                        )
+                            )
+                        }
+                        BackgroundStyle.NEBULA_GRADIENT -> {
+                            ShaderGradientPaisleyBackdrop(
+                                useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY,
+                                paused = showNowPlaying || reduceMotion
+                            )
+                        }
+                        BackgroundStyle.STATIC_OBSIDIAN -> Unit
                     }
-                    BackgroundStyle.NEBULA_GRADIENT -> {
-                        ShaderGradientPaisleyBackdrop(
-                            useMandala = selectedTab == AuraNavTab.EXPLORE || selectedTab == AuraNavTab.LIBRARY,
-                            paused = showNowPlaying || reduceMotion
-                        )
-                    }
-                    BackgroundStyle.STATIC_OBSIDIAN -> Unit
                 }
+                CompositionLocalProvider(LocalAppBackdrop provides bgBackdrop) {
                 AnimatedContent(
                     targetState = overlayScreen to selectedTab,
                     modifier = Modifier.fillMaxSize(),
@@ -691,6 +708,7 @@ private fun AuraRootScreen(
                 }
                         }
                     }
+                }
                 }
             }
 

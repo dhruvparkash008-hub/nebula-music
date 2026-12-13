@@ -99,6 +99,7 @@ fun Modifier.echoLiquidGlass(
     val backdrop = LocalAppBackdrop.current
     val echoGlass = LocalEchoGlassSettings.current
     val auraColors = AuraTheme.colors
+    val isDefaultClearGlass = tintColor == null && echoGlass.surfaceTintColor == Color.Unspecified
     val adaptiveTint = if (auraColors.obsidian.luminance() > 0.5f) Color(0xFFFAFAFA) else Color(0xFFFFFFFF)
     val resolvedTint = when {
         tintColor != null && tintColor != Color.Unspecified -> tintColor
@@ -107,7 +108,7 @@ fun Modifier.echoLiquidGlass(
     }
     val isComponentGlassActive = component?.let { echoGlass.isEnabledFor(it) } ?: echoGlass.globalEnabled
     if (backdrop == null || !isEchoGlassSupported() || !isComponentGlassActive) {
-        return this.background(resolvedTint.copy(alpha = 0.88f), shape)
+        return this.background(resolvedTint.copy(alpha = if (isDefaultClearGlass) 0.14f else 0.88f), shape)
     }
 
     val customization = LocalUiCustomization.current
@@ -116,13 +117,18 @@ fun Modifier.echoLiquidGlass(
     val resolutionScale = echoGlassResolutionScale(resolvedBlur)
     val density = LocalDensity.current
     val blurPx = with(density) { resolvedBlur.dp.toPx() } * resolutionScale
-    val effectiveLensHeight = echoGlass.lensHeight.coerceIn(0f, 1f)
-    val effectiveLensAmount = echoGlass.lensAmount.coerceIn(0f, 1f)
+    val effectiveLensHeight = if (echoGlass.lensHeight > 0f) echoGlass.lensHeight.coerceIn(0.72f, 1f) else 0f
+    val effectiveLensAmount = if (echoGlass.lensAmount > 0f) echoGlass.lensAmount.coerceIn(0.72f, 1f) else 0f
     val lensScale = interactiveScale.coerceIn(0.8f, 1.5f)
-    val lensHeightPx = with(density) { (effectiveLensHeight * LENS_MAX_DP * lensScale).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val lensAmountPx = with(density) { (effectiveLensAmount * LENS_MAX_DP * lensScale).coerceIn(0f, LENS_MAX_DP).dp.toPx() } * resolutionScale
+    val lensHeightPx = with(density) { (effectiveLensHeight * LENS_MAX_DP * lensScale).coerceIn(0f, LENS_MAX_DP).dp.toPx() }
+    val lensAmountPx = with(density) { (effectiveLensAmount * LENS_MAX_DP * lensScale).coerceIn(0f, LENS_MAX_DP).dp.toPx() }
 
-    val resolvedOpacity = (surfaceOpacity ?: echoGlass.surfaceOpacity).coerceIn(0f, 1f)
+    val rawOpacity = (surfaceOpacity ?: echoGlass.surfaceOpacity).coerceIn(0f, 1f)
+    val resolvedOpacity = if (isDefaultClearGlass && surfaceOpacity == null) {
+        (rawOpacity * 0.28f).coerceIn(0.05f, 0.14f)
+    } else {
+        rawOpacity
+    }
     val saturation = echoGlassSaturation(echoGlass.vibrancy)
 
     // Memoize all lambdas passed to drawBackdrop so DrawBackdropElement.equals() succeeds

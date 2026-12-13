@@ -74,7 +74,7 @@ import com.auramusic.core.ui.glass.GlassCardSurface
 import com.auramusic.core.ui.glass.NebulaAnimatedDownloadIcon
 import com.auramusic.core.ui.glass.NebulaAnimatedSettingsIcon
 import com.auramusic.core.ui.reactbits.ShinyText
-import com.auramusic.core.ui.theme.AuraFonts
+import com.auramusic.core.ui.glass.echoLiquidGlass
 import com.auramusic.core.ui.theme.AuraTheme
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
@@ -192,16 +192,11 @@ fun NebulaTopHeaderBar(
         // Uiverse-inspired squircle glass pill: Downloads | [Settings on Library] | Avatar
         Row(
             modifier = Modifier
-                .clip(squirclePill)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            AuraTheme.colors.glassFill,
-                            AuraTheme.colors.accent.copy(alpha = 0.08f)
-                        )
-                    )
+                .echoLiquidGlass(
+                    shape = squirclePill,
+                    applyEdgeEffects = true
                 )
-                .border(1.dp, AuraTheme.colors.glassBorderTop, squirclePill)
+                .clip(squirclePill)
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
