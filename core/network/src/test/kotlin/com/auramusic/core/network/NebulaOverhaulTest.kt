@@ -8,6 +8,7 @@ import com.auramusic.core.network.addons.AddonManifestSettingOption
 import com.auramusic.core.network.addons.AddonSearchEngine
 import com.auramusic.core.network.addons.AddonSearchTrack
 import com.auramusic.core.network.addons.AddonValidator
+import com.auramusic.core.network.addons.BitChordProtocolAdapter
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.serialization.json.Json
@@ -129,5 +130,17 @@ class NebulaOverhaulTest {
             )
         )
         assertNull(searchEngine.pickBestMatch(target, unrelated))
+    }
+
+    @Test
+    fun protocolAdapterParsesFormatFieldInStreamPayload() {
+        val adapter = BitChordProtocolAdapter(HttpClient(OkHttp), json, cache, validator)
+        val payload = adapter.parseStreamPayload(
+            """{"url":"https://tracks.monochrome.st/track/154008195755413504","format":"flac","quality":"LOSSLESS","manifest":"none","encrypted":false}"""
+        )
+        assertNotNull(payload)
+        assertEquals("flac", payload?.codec)
+        assertEquals("flac", payload?.container)
+        assertFalse(payload?.encrypted ?: true)
     }
 }

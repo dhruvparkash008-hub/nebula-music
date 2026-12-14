@@ -181,11 +181,11 @@ class BitChordProtocolAdapter @Inject constructor(
         }
     }
 
-    private fun parseStreamPayload(body: String): AddonStreamPayload? {
+    internal fun parseStreamPayload(body: String): AddonStreamPayload? {
         val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return null
         val url = (root["url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val codec = (root["codec"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val container = (root["container"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val codec = ((root["codec"] ?: root["format"]) as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val container = ((root["container"] ?: root["format"]) as? JsonPrimitive)?.contentOrNull.orEmpty()
         val manifest = (root["manifest"] as? JsonPrimitive)?.contentOrNull ?: "none"
         val encrypted = (root["encrypted"] as? JsonPrimitive)?.booleanOrNull ?: false
         val sampleRate = (root["sampleRate"] as? JsonPrimitive)?.intOrNull ?: 0
